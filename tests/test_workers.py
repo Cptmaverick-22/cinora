@@ -8,7 +8,7 @@ from cinora.services.undo_manager import ConflictResolution, UndoStatus
 from cinora.workers.organize_worker import OrganizeWorker
 from cinora.workers.scan_worker import ScanPlanWorker, StatsWorker
 from cinora.workers.undo_worker import UndoMovementWorker, UndoSessionWorker
-from tests.conftest import make_file
+from conftest import make_file
 
 
 def test_stats_and_scan_plan_workers(tmp_path, classifier):

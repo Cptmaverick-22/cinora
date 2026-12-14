@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from cinora.services.duplicates import find_duplicates
-from tests.conftest import make_file
+from conftest import make_file
 
 
 def test_find_duplicates_groups_by_size_then_hash_and_keeps_all_files(tmp_path):

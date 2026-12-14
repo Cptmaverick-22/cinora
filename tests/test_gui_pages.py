@@ -17,7 +17,7 @@ from cinora.database.repositories import SettingsRepository
 from cinora.gui.main_window import MainWindow
 from cinora.services.history_manager import HistoryManager
 from cinora.utils.paths import AppPaths
-from tests.conftest import make_file
+from conftest import make_file
 
 
 @pytest.fixture(scope="module")

@@ -5,7 +5,7 @@ from cinora.database.connection import open_database
 from cinora.database.repositories import OperationMode
 from cinora.services.history_manager import HistoryManager
 from cinora.services.watcher import FolderWatcher
-from tests.conftest import make_file
+from conftest import make_file
 
 
 def test_watcher_waits_for_stability_and_skips_temp_files(tmp_path, classifier):
