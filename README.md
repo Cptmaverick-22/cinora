@@ -71,11 +71,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMEN
 ## Getting Started
 
 ### Option 1: Download Standalone Executable
-Download `Cinora.exe` from the [GitHub Releases](../../releases) page and run it directly—no Python installation required.
+Download `Cinora.exe` from the [GitHub Releases](https://github.com/Cptmaverick-22/cinora/releases) page and run it directly—no Python installation required.
 
 ### Option 2: Run from Source
 ```powershell
-git clone https://github.com/<your-username>/cinora.git
+git clone https://github.com/Cptmaverick-22/cinora.git
 cd cinora
 python -m venv .venv
 .venv\Scripts\activate
