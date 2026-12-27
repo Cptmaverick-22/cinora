@@ -1,241 +1,267 @@
-"""Pill StatusBadge (with optional live pulsing dot) and smooth ToggleSwitch."""
+"""Calm unboxed status labels, smooth ToggleSwitch, and animated ToastBanner."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QRectF, QSize, QTimer, QVariantAnimation, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPaintEvent
-from PySide6.QtWidgets import QAbstractButton, QWidget
+from PySide6.QtCore import (
+    Property,
+    QEasingCurve,
+    QPropertyAnimation,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import (
+    QGraphicsOpacityEffect,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QWidget,
+)
 
-from cinora.gui.theme import tokens_for
+from ..icons import get_icon, render_pixmap
+from ..theme import ANIM_FAST_MS, ThemePalette, get_palette
 
 
-class StatusBadge(QWidget):
-    """Compact semantic status pill with optional animated pulse dot."""
+class StatusLabel(QWidget):
+    """Unboxed semantic status indicator replacing repeated rounded pill badges."""
 
-    def __init__(
-        self,
-        text: str = "",
-        *,
-        variant: str = "neutral",
-        dot: bool = False,
-        pulsing: bool = False,
-        parent: QWidget | None = None,
-    ) -> None:
+    def __init__(self, text: str = "Completed", tone: str = "success", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._text = text
-        self._variant = variant
-        self._dot = dot
-        self._pulsing = pulsing
-        self._theme = "auto"
-        self._pulse_phase = 0.0
-        self._pulse_dir = 1.0
-        self._timer = QTimer(self)
-        self._timer.setInterval(40)
-        self._timer.timeout.connect(self._tick)
-        self.setFixedHeight(22)
+        self._tone = tone
+        self._palette: ThemePalette = get_palette("light")
 
-    def set_theme(self, theme: str) -> None:
-        self._theme = theme
-        self.update()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
 
-    def set_status(
-        self,
-        text: str,
-        *,
-        variant: str = "neutral",
-        dot: bool | None = None,
-        pulsing: bool | None = None,
-    ) -> None:
+        self._icon = QLabel()
+        self._icon.setFixedSize(14, 14)
+        self._label = QLabel(text)
+
+        layout.addWidget(self._icon)
+        layout.addWidget(self._label)
+        self.apply_palette(self._palette)
+
+    def set_status(self, text: str, tone: str = "success") -> None:
         self._text = text
-        self._variant = variant
-        if dot is not None:
-            self._dot = dot
-        if pulsing is not None:
-            self._pulsing = pulsing
-        self._sync_timer()
-        self.updateGeometry()
+        self._tone = tone
+        self._label.setText(text)
+        self.apply_palette(self._palette)
+
+    def apply_palette(self, p: ThemePalette) -> None:
+        self._palette = p
+        if self._tone == "success":
+            fg, icon_name = p.success, "check_circle"
+        elif self._tone == "warning":
+            fg, icon_name = p.warning, "alert"
+        elif self._tone == "danger":
+            fg, icon_name = p.danger, "alert"
+        elif self._tone == "accent":
+            fg, icon_name = p.accent, "download"
+        else:
+            fg, icon_name = p.text_muted, "undo"
+
+        self._icon.setPixmap(render_pixmap(icon_name, fg, size=13))
+        self._label.setStyleSheet(f"color: {fg}; font-size: 12px; font-weight: 500;")
+
+
+class ToggleSwitch(QWidget):
+    """Smooth animated pill toggle switch (40x22) with accessible focus."""
+
+    toggled = Signal(bool)
+
+    def __init__(self, checked: bool = False, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._checked = checked
+        self._offset = 1.0 if checked else 0.0
+        self._palette: ThemePalette = get_palette("light")
+        self.setFixedSize(40, 22)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+        self._anim = QPropertyAnimation(self, b"thumbOffset", self)
+        self._anim.setDuration(ANIM_FAST_MS)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+    def _get_offset(self) -> float:
+        return self._offset
+
+    def _set_offset(self, val: float) -> None:
+        self._offset = val
         self.update()
 
-    def _sync_timer(self) -> None:
-        if self._pulsing and self.isVisible():
-            if not self._timer.isActive():
-                self._timer.start()
+    thumbOffset = Property(float, _get_offset, _set_offset)  # noqa: N815
+
+    def isChecked(self) -> bool:  # noqa: N802
+        return self._checked
+
+    def setChecked(self, checked: bool, *, animate: bool = True) -> None:  # noqa: N802
+        if self._checked == checked:
+            return
+        self._checked = checked
+        if animate and self.isVisible():
+            self._anim.stop()
+            self._anim.setStartValue(self._offset)
+            self._anim.setEndValue(1.0 if checked else 0.0)
+            self._anim.start()
+        else:
+            self._anim.stop()
+            self._offset = 1.0 if checked else 0.0
+            self.update()
+        if not self.signalsBlocked():
+            self.toggled.emit(checked)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self.isEnabled() and event.button() == Qt.MouseButton.LeftButton:
+            self.setChecked(not self._checked)
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if self.isEnabled() and event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return):
+            self.setChecked(not self._checked)
+        else:
+            super().keyPressEvent(event)
+
+    def apply_palette(self, p: ThemePalette) -> None:
+        self._palette = p
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        return QSize(40, 22)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        del event
+        p = self._palette
+        c_off = QColor(p.toggle_track_off)
+        c_on = QColor(p.accent if self.isEnabled() else p.border_strong)
+        t = self._offset
+        track_color = QColor(
+            int(c_off.red() + (c_on.red() - c_off.red()) * t),
+            int(c_off.green() + (c_on.green() - c_off.green()) * t),
+            int(c_off.blue() + (c_on.blue() - c_off.blue()) * t),
+        )
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(track_color)
+        painter.drawRoundedRect(QRectF(0, 0, 40, 22), 11, 11)
+
+        thumb_x = 3.0 + (40.0 - 16.0 - 6.0) * t
+        painter.setBrush(QColor("#FFFFFF"))
+        painter.drawEllipse(QRectF(thumb_x, 3.0, 16.0, 16.0))
+        painter.end()
+
+
+class ToastBanner(QWidget):
+    """Floating bottom-right toast banner with smooth opacity fade."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._palette: ThemePalette = get_palette("light")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.hide()
+
+        self._opacity = QGraphicsOpacityEffect(self)
+        self._opacity.setOpacity(0.0)
+        self.setGraphicsEffect(self._opacity)
+
+        self._fade = QPropertyAnimation(self._opacity, b"opacity", self)
+        self._fade.setDuration(180)
+        self._fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fade.finished.connect(self._on_fade_finished)
+
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self.dismiss)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(14, 10, 10, 10)
+        layout.setSpacing(10)
+
+        self._icon = QLabel()
+        self._icon.setFixedSize(16, 16)
+        self._msg = QLabel()
+        self._msg.setWordWrap(True)
+        self._close = QPushButton()
+        self._close.setObjectName("IconButton")
+        self._close.setFixedSize(24, 24)
+        self._close.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._close.clicked.connect(self.dismiss)
+
+        layout.addWidget(self._icon)
+        layout.addWidget(self._msg, 1)
+        layout.addWidget(self._close)
+
+    def show_message(self, message: str, tone: str = "info", duration_ms: int = 3800) -> None:
+        p = self._palette
+        if tone == "success":
+            color, icon = p.success, "check_circle"
+        elif tone in ("warning", "error"):
+            color, icon = (p.danger if tone == "error" else p.warning), "alert"
+        elif tone == "update":
+            color, icon = p.accent, "download"
+        else:
+            color, icon = p.accent, "shield_check"
+        self._icon.setPixmap(render_pixmap(icon, color, size=15))
+        self._close.setIcon(get_icon("close", p.text_muted, size=13))
+        self._msg.setText(message)
+        self.setStyleSheet(
+            f"ToastBanner {{ background-color: {p.surface}; border: 1px solid {p.border_strong}; "
+            f"border-radius: 10px; }}"
+        )
+        self._msg.setStyleSheet(f"color: {p.text_primary}; font-size: 13px; font-weight: 500;")
+        self.adjustSize()
+        self.setFixedWidth(min(400, max(280, self.sizeHint().width() + 24)))
+        self.reposition()
+        self.show()
+        self.raise_()
+
+        self._fade.stop()
+        self._fade.setStartValue(self._opacity.opacity())
+        self._fade.setEndValue(1.0)
+        self._fade.start()
+        if duration_ms > 0:
+            self._timer.start(duration_ms)
         else:
             self._timer.stop()
 
-    def _tick(self) -> None:
-        self._pulse_phase += 0.075 * self._pulse_dir
-        if self._pulse_phase >= 1.0:
-            self._pulse_phase = 1.0
-            self._pulse_dir = -1.0
-        elif self._pulse_phase <= 0.0:
-            self._pulse_phase = 0.0
-            self._pulse_dir = 1.0
-        self.update()
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        self._sync_timer()
-
-    def hideEvent(self, event) -> None:  # noqa: N802
-        super().hideEvent(event)
+    def dismiss(self) -> None:
         self._timer.stop()
+        self._fade.stop()
+        if not self.isVisible():
+            return
+        self._fade.setStartValue(self._opacity.opacity())
+        self._fade.setEndValue(0.0)
+        self._fade.start()
 
     def stop(self) -> None:
         self._timer.stop()
+        self._fade.stop()
 
-    def _colors(self) -> tuple[QColor, QColor]:
-        t = tokens_for(self._theme)
-        mapping = {
-            "success": (t["success"], t["success_bg"]),
-            "warning": (t["warning"], t["warning_bg"]),
-            "danger": (t["danger"], t["danger_bg"]),
-            "info": (t["info"], t["info_bg"]),
-            "accent": (t["primary"], t["primary_soft"]),
-            "neutral": (t["muted"], t["track"]),
-        }
-        fg, bg = mapping.get(self._variant, (t["muted"], t["track"]))
-        return QColor(fg), QColor(bg)
+    def _on_fade_finished(self) -> None:
+        if self._opacity.opacity() <= 0.01:
+            self.hide()
 
-    def _font(self) -> QFont:
-        font = QFont(self.font())
-        font.setPointSizeF(8.2)
-        font.setWeight(QFont.Weight.DemiBold)
-        return font
-
-    def sizeHint(self) -> QSize:  # noqa: N802
-        fm = QFontMetrics(self._font())
-        extra = 14 if self._dot else 0
-        w = fm.horizontalAdvance(self._text) + 18 + extra
-        return QSize(max(44, w), 22)
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return self.sizeHint()
-
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        del event
-        fg, bg = self._colors()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
-        path = QPainterPath()
-        path.addRoundedRect(rect, rect.height() * 0.5, rect.height() * 0.5)
-        painter.fillPath(path, bg)
-
-        x = 9.0
-        if self._dot:
-            cy = rect.center().y()
-            if self._pulsing:
-                halo = QColor(fg)
-                halo.setAlpha(int(45 + 65 * self._pulse_phase))
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(halo)
-                r = 4.2 + 2.4 * self._pulse_phase
-                painter.drawEllipse(QRectF(x + 3.5 - r, cy - r, r * 2, r * 2))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(fg)
-            painter.drawEllipse(QRectF(x, cy - 3.2, 6.4, 6.4))
-            x += 12.0
-
-        painter.setFont(self._font())
-        painter.setPen(fg)
-        text_rect = QRectF(x, 0, self.width() - x - 8.0, self.height())
-        flags = Qt.AlignmentFlag.AlignVCenter | (
-            Qt.AlignmentFlag.AlignLeft if self._dot else Qt.AlignmentFlag.AlignCenter
-        )
-        painter.drawText(text_rect, flags, self._text)
-        painter.end()
-
-
-def _lerp_color(c1: QColor, c2: QColor, t: float) -> QColor:
-    return QColor(
-        int(c1.red() + (c2.red() - c1.red()) * t),
-        int(c1.green() + (c2.green() - c1.green()) * t),
-        int(c1.blue() + (c2.blue() - c1.blue()) * t),
-    )
-
-
-class ToggleSwitch(QAbstractButton):
-    """Smooth Windows 11-style pill switch compatible with QCheckBox API."""
-
-    _TRACK_W = 38
-    _TRACK_H = 20
-
-    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setText(text)
-        self.setCheckable(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._theme = "auto"
-        self._pos = 0.0
-        self._anim = QVariantAnimation(self)
-        self._anim.setDuration(160)
-        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._anim.valueChanged.connect(self._on_anim)
-        self.toggled.connect(self._animate_to)
-
-    def set_theme(self, theme: str) -> None:
-        self._theme = theme
-        self.update()
-
-    def setChecked(self, checked: bool) -> None:  # noqa: N802
-        super().setChecked(checked)
-        if not self.isVisible():
-            self._anim.stop()
-            self._pos = 1.0 if checked else 0.0
-            self.update()
-
-    def _animate_to(self, checked: bool) -> None:
-        target = 1.0 if checked else 0.0
-        if not self.isVisible():
-            self._anim.stop()
-            self._pos = target
-            self.update()
+    def reposition(self) -> None:
+        if self.parentWidget() is None:
             return
-        self._anim.stop()
-        self._anim.setStartValue(self._pos)
-        self._anim.setEndValue(target)
-        self._anim.start()
+        pw = self.parentWidget().width()
+        ph = self.parentWidget().height()
+        self.move(max(12, pw - self.width() - 20), max(12, ph - self.height() - 20))
 
-    def _on_anim(self, val: object) -> None:
-        self._pos = float(val)
-        self.update()
+    def _reposition(self) -> None:
+        self.reposition()
 
-    def sizeHint(self) -> QSize:  # noqa: N802
-        label = self.text()
-        if not label:
-            return QSize(self._TRACK_W + 2, self._TRACK_H + 4)
-        fm = QFontMetrics(self.font())
-        return QSize(self._TRACK_W + 12 + fm.horizontalAdvance(label), max(26, fm.height() + 8))
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return self.sizeHint()
-
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        del event
-        t = tokens_for(self._theme)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        y = (self.height() - self._TRACK_H) * 0.5
-        track_rect = QRectF(1, y, self._TRACK_W, self._TRACK_H)
-        off_col = QColor(t["disabled"] if not self.isEnabled() else t["border_strong"])
-        on_col = QColor(t["disabled"] if not self.isEnabled() else t["primary"])
-        track_col = _lerp_color(off_col, on_col, self._pos)
-
-        path = QPainterPath()
-        path.addRoundedRect(track_rect, self._TRACK_H * 0.5, self._TRACK_H * 0.5)
-        painter.fillPath(path, track_col)
-
-        thumb_d = self._TRACK_H - 6
-        thumb_x = 4.0 + (self._TRACK_W - thumb_d - 6.0) * self._pos
-        thumb_y = y + 3.0
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#FFFFFF"))
-        painter.drawEllipse(QRectF(thumb_x, thumb_y, thumb_d, thumb_d))
-
-        if self.text():
-            painter.setPen(QColor(t["muted"] if not self.isEnabled() else t["text"]))
-            painter.setFont(self.font())
-            text_rect = QRectF(self._TRACK_W + 10, 0, self.width() - self._TRACK_W - 10, self.height())
-            painter.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
-        painter.end()
+    def apply_palette(self, p: ThemePalette) -> None:
+        self._palette = p
+        if self.isVisible():
+            self.setStyleSheet(
+                f"ToastBanner {{ background-color: {p.surface}; border: 1px solid {p.border_strong}; "
+                f"border-radius: 10px; }}"
+            )
+            self._msg.setStyleSheet(f"color: {p.text_primary}; font-size: 13px; font-weight: 500;")
+            self._close.setIcon(get_icon("close", p.text_muted, size=13))

@@ -1,8 +1,8 @@
 # Cinora — Development Document
 
 **Tagline:** *A place for everything.*
-**Document updated:** 27 December 2026
-**Current version:** 2.0.0
+**Document updated:** 28 December 2026
+**Current version:** 2.1.0
 
 ---
 
@@ -94,7 +94,8 @@ cinora/
 | Version | Highlights |
 |---|---|
 | `v1.0.0` | Core engine, SQLite crash-safe journal, undo & recovery, 5-page PySide6 UI, `watchdog` auto-monitoring, SHA-256 duplicate detection, standalone PyInstaller `Cinora.exe`. |
-| `v2.0.0` | **Full optimization**: `PySide6-Essentials` + excluded Qt addons, `onedir` bundle + Inno Setup `Cinora-Setup-v2.0.0.exe` installer, single-instance Windows mutex, `AppUserModelID`, PE version metadata, O(1) extension reverse index, pre-compiled classifier rules, 2-pass copy-and-hash cross-volume moves, cached `build_plan()` & `recovery` directory scans, partial head+tail duplicate pre-hashing, batched SQL session-count query, cached watcher root resolution, and dirty-flag UI refresh caching. **Complete UI overhaul**: crisp vector SVG icon library, artifact-free painted `Card`, animated sliding sidebar indicator, smooth cross-fade/slide `AnimatedStackedWidget`, shimmer skeleton loaders, rotating vector arc spinners, interpolated determinate/indeterminate `SmoothProgressBar`, KPI count-up animations, staggered chart bars, animated `ToastBanner`, `StatusBadge` pulse dot, `ToggleSwitch`, live Organiser filter, rule priority reorder, Win11 dark titlebar sync, and rich empty states. |
+| `v2.1.0` | **AI Studio v2.1 UI Redesign**: calm single-elevation hairline `Card`, slate-indigo responsive `Sidebar` (collapses to `72px` below `980px`), unclipped `EmptyState`, unboxed `StatusLabel`, floating `ToastBanner`, grouped SHA-256 `DuplicatesPage` cards, segmented `OrganiserPage` filters (`All / Ready / Excluded / Skipped`), relative `HistoryPage` paths (`46px` rows), clean full-row table selection, single-row rule builder with per-row `ToggleSwitch` + `↑`/`↓` reorder + delete, and Win11 DWM titlebar sync. **App Updater**: stdlib HTTPS GitHub Releases updater (`services/updater.py`, `workers/updater_worker.py`) supporting newer versions **and** modified/rebuilt assets on the same version tag (`SHA-256`, `asset.id`, `updated_at`, `size`, `release.id`, stamped `build_info.json`), verified download, and `/CLOSEAPPLICATIONS` in-place upgrade (startup check OFF by default). |
+| `v2.0.0` | **Full optimization**: `PySide6-Essentials` + excluded Qt addons, `onedir` bundle + Inno Setup `setup.exe`, single-instance mutex, `AppUserModelID`, PE metadata, O(1) extension index, pre-compiled classifier rules, 2-pass copy-and-hash, cached `build_plan()` & `recovery` scans, partial head+tail duplicate pre-hash, batched SQL session-count query, cached watcher root, and quota-optimized split `ci.yml` / `release.yml`. |
 
 ---
 

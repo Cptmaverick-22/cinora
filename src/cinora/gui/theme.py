@@ -1,107 +1,198 @@
-"""Design system: rich colour tokens for light/dark and one shared Qt stylesheet."""
+"""Cinora v2.1 UI Design Tokens & QSS Stylesheet (Light & Dark).
+
+Replicates the AI Studio redesign with single-elevation hairline surfaces,
+calm unboxed status labels, tabular numeric styling, and explicit padding
+rules that prevent Qt vertical clipping.
+"""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
-from string import Template
+from typing import Dict
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
-LIGHT = {
-    "bg": "#F2F5FC",
-    "bg_elevated": "#F8FAFF",
-    "surface": "#FFFFFF",
-    "surface_hover": "#F7F9FE",
-    "border": "#DCE3F2",
-    "border_strong": "#C4D0EA",
-    "divider": "#E8EEF8",
-    "text": "#162038",
-    "text_secondary": "#3E4B69",
-    "muted": "#667391",
-    "primary": "#416FCB",
-    "primary_hover": "#3560B8",
-    "primary_pressed": "#2A509E",
-    "primary_soft": "#E9EFFB",
-    "soft": "#8FA9E8",
-    "lavender": "#B7A6EA",
-    "track": "#E4EAF7",
-    "disabled": "#D2DAEE",
-    "sidebar": "#233B78",
-    "sidebar_border": "#2E498F",
-    "sidebar_text": "#E7EEFF",
-    "sidebar_muted": "#9DB2E6",
-    "sidebar_hover": "#304D97",
-    "nav_active": "#4A74D1",
-    "alt_row": "#F7F9FE",
-    "row_hover": "#EDF2FC",
-    "success": "#17805F",
-    "success_bg": "#E3F6EF",
-    "warning": "#B36812",
-    "warning_bg": "#FDF2E2",
-    "danger": "#C03B4E",
-    "danger_bg": "#FCE8EC",
-    "info": "#335FB8",
-    "info_bg": "#E8EFFC",
-    "shimmer_base": "#E7ECF7",
-    "shimmer_highlight": "#F6F8FE",
-    "shadow": "#1B2F66",
-}
 
-DARK = {
-    "bg": "#0F1526",
-    "bg_elevated": "#141C32",
-    "surface": "#19213A",
-    "surface_hover": "#202A49",
-    "border": "#273253",
-    "border_strong": "#364572",
-    "divider": "#222C4A",
-    "text": "#EBF0FC",
-    "text_secondary": "#C2CCE6",
-    "muted": "#8F9CBC",
-    "primary": "#6F96F0",
-    "primary_hover": "#86A8F6",
-    "primary_pressed": "#5981DF",
-    "primary_soft": "#223059",
-    "soft": "#8FA9E8",
-    "lavender": "#B7A6EA",
-    "track": "#253052",
-    "disabled": "#26304E",
-    "sidebar": "#0A0F1D",
-    "sidebar_border": "#19223B",
-    "sidebar_text": "#DFE7FF",
-    "sidebar_muted": "#8392BA",
-    "sidebar_hover": "#161F38",
-    "nav_active": "#3C66C4",
-    "alt_row": "#1C2540",
-    "row_hover": "#242F52",
-    "success": "#3FC79B",
-    "success_bg": "#15322B",
-    "warning": "#F0A84A",
-    "warning_bg": "#352817",
-    "danger": "#F06E80",
-    "danger_bg": "#381D26",
-    "info": "#83A8F7",
-    "info_bg": "#1D2C52",
-    "shimmer_base": "#202A47",
-    "shimmer_highlight": "#2D3B63",
-    "shadow": "#000000",
-}
+@dataclass(frozen=True)
+class ThemePalette:
+    name: str
+    is_dark: bool
+    # Canvas & surfaces (60-30-10 discipline)
+    canvas: str
+    surface: str
+    surface_subtle: str
+    surface_hover: str
+    surface_selected: str
+    # Borders & dividers
+    border: str
+    border_subtle: str
+    border_strong: str
+    # Sidebar (calm deep slate-indigo)
+    sidebar_bg: str
+    sidebar_border: str
+    sidebar_text: str
+    sidebar_text_active: str
+    sidebar_muted: str
+    sidebar_active_bg: str
+    sidebar_hover_bg: str
+    sidebar_indicator: str
+    # Typography
+    text_primary: str
+    text_secondary: str
+    text_muted: str
+    # Brand accent (10% budget)
+    accent: str
+    accent_hover: str
+    accent_pressed: str
+    accent_soft: str
+    accent_text: str
+    # Semantic (paired with text/icon labels, never color-only)
+    success: str
+    success_soft: str
+    warning: str
+    warning_soft: str
+    danger: str
+    danger_soft: str
+    # Controls
+    toggle_track_off: str
+    scrollbar_thumb: str
+    scrollbar_hover: str
 
-THEMES = {"light": LIGHT, "dark": DARK}
+
+LIGHT_PALETTE = ThemePalette(
+    name="light",
+    is_dark=False,
+    canvas="#F5F7FA",
+    surface="#FFFFFF",
+    surface_subtle="#FAFBFD",
+    surface_hover="#F8FAFC",
+    surface_selected="#EDF2FC",
+    border="#E4E9F2",
+    border_subtle="#EDF1F7",
+    border_strong="#D8E0EB",
+    sidebar_bg="#162038",
+    sidebar_border="#1E2B46",
+    sidebar_text="#9FB0C9",
+    sidebar_text_active="#FFFFFF",
+    sidebar_muted="#64748B",
+    sidebar_active_bg="rgba(255, 255, 255, 28)",
+    sidebar_hover_bg="rgba(255, 255, 255, 14)",
+    sidebar_indicator="#7DA0F7",
+    text_primary="#111827",
+    text_secondary="#475569",
+    text_muted="#64748B",
+    accent="#3B66D4",
+    accent_hover="#3158BA",
+    accent_pressed="#284A9E",
+    accent_soft="#EDF2FC",
+    accent_text="#FFFFFF",
+    success="#0F766E",
+    success_soft="#E6F5F3",
+    warning="#B45309",
+    warning_soft="#FEF3C7",
+    danger="#B91C1C",
+    danger_soft="#FEE2E2",
+    toggle_track_off="#CBD5E1",
+    scrollbar_thumb="rgba(100, 116, 139, 64)",
+    scrollbar_hover="rgba(100, 116, 139, 115)",
+)
+
+DARK_PALETTE = ThemePalette(
+    name="dark",
+    is_dark=True,
+    canvas="#0B0F1A",
+    surface="#131929",
+    surface_subtle="#0F1524",
+    surface_hover="#182135",
+    surface_selected="#1B2845",
+    border="#1E293B",
+    border_subtle="#1C2538",
+    border_strong="#2B3750",
+    sidebar_bg="#0D1322",
+    sidebar_border="#1E293B",
+    sidebar_text="#94A3B8",
+    sidebar_text_active="#F8FAFC",
+    sidebar_muted="#64748B",
+    sidebar_active_bg="rgba(125, 160, 247, 34)",
+    sidebar_hover_bg="rgba(255, 255, 255, 12)",
+    sidebar_indicator="#7DA0F7",
+    text_primary="#F1F5F9",
+    text_secondary="#CBD5E1",
+    text_muted="#94A3B8",
+    accent="#5B82F0",
+    accent_hover="#4B72DF",
+    accent_pressed="#3B62CE",
+    accent_soft="#1B2845",
+    accent_text="#FFFFFF",
+    success="#5EEAD4",
+    success_soft="#112F2C",
+    warning="#FBBF24",
+    warning_soft="#3A2506",
+    danger="#FCA5A5",
+    danger_soft="#3F1515",
+    toggle_track_off="#334155",
+    scrollbar_thumb="rgba(148, 163, 184, 56)",
+    scrollbar_hover="rgba(148, 163, 184, 102)",
+)
+
+THEMES = {"light": LIGHT_PALETTE, "dark": DARK_PALETTE}
 THEME_MODES = ("auto", "light", "dark")
 
-CATEGORY_ICONS = {
-    "Documents": "📄", "Spreadsheets": "📊", "Presentations": "📽️", "Images": "🖼️",
-    "Videos": "🎬", "Audio": "🎵", "Archives": "🗜️", "Installers": "💿",
-    "Mobile packages": "📱", "Code": "💻", "Others": "📦",
+# Harmonized categorical bar colors (muted, high contrast, zero neon rainbow)
+CATEGORY_COLORS_LIGHT: Dict[str, str] = {
+    "documents": "#3B66D4",
+    "spreadsheets": "#0D9488",
+    "presentations": "#D97706",
+    "images": "#5B5BD6",
+    "videos": "#D4486A",
+    "audio": "#7C3AED",
+    "archives": "#64748B",
+    "installers": "#0284C7",
+    "mobile packages": "#059669",
+    "code": "#2563EB",
+    "others": "#94A3B8",
 }
 
+CATEGORY_COLORS_DARK: Dict[str, str] = {
+    "documents": "#5B82F0",
+    "spreadsheets": "#2DD4BF",
+    "presentations": "#F59E0B",
+    "images": "#7C7EEB",
+    "videos": "#F43F5E",
+    "audio": "#A78BFA",
+    "archives": "#94A3B8",
+    "installers": "#38BDF8",
+    "mobile packages": "#34D399",
+    "code": "#60A5FA",
+    "others": "#64748B",
+}
 
-def category_icon(name: str) -> str:
-    """Legacy emoji icon helper (UI now renders crisp SVG icons via icons.py)."""
-    return CATEGORY_ICONS.get(name, "📁")
+# Shared spacing & motion constants
+RADIUS_CARD = 12
+RADIUS_CONTROL = 8
+RADIUS_NAV = 10
+SPACE_PAGE_X = 28
+SPACE_PAGE_Y = 24
+SPACE_SECTION = 20
+ANIM_FAST_MS = 160
+ANIM_NORMAL_MS = 220
+ANIM_CHART_MS = 460
+ANIM_COUNT_MS = 400
+SIDEBAR_EXPANDED_W = 228
+SIDEBAR_COMPACT_W = 72
+RESPONSIVE_BREAKPOINT_W = 980
+
+
+def get_palette(theme: str) -> ThemePalette:
+    return DARK_PALETTE if theme == "dark" else LIGHT_PALETTE
+
+
+def get_category_color(category_name: str, is_dark: bool) -> str:
+    table = CATEGORY_COLORS_DARK if is_dark else CATEGORY_COLORS_LIGHT
+    return table.get(category_name.strip().lower(), "#64748B" if not is_dark else "#94A3B8")
 
 
 def resolve_theme(mode: str, app: QApplication | None = None) -> str:
@@ -116,391 +207,386 @@ def resolve_theme(mode: str, app: QApplication | None = None) -> str:
     return "light"
 
 
-def tokens_for(mode: str, app: QApplication | None = None) -> dict[str, str]:
-    """Return the active colour token dictionary for ``mode``."""
-    return THEMES[resolve_theme(mode, app)]
+def build_stylesheet(p: ThemePalette | str, assets_dir: str = "") -> str:
+    """Build complete QSS stylesheet using absolute/forward-slash asset paths."""
+    palette = get_palette(p) if isinstance(p, str) else p
+    base_assets = assets_dir or str(_ASSETS_DIR)
+    chevron_name = "chevron_down_dark.svg" if palette.is_dark else "chevron_down.svg"
+    chevron = f"{base_assets}/{chevron_name}".replace("\\", "/")
+    check = f"{base_assets}/check.svg".replace("\\", "/")
 
+    return f"""
+/* ---------- Base ---------- */
+QMainWindow, QDialog, QWidget#MainShell {{
+    background-color: {palette.canvas};
+    color: {palette.text_primary};
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Inter", sans-serif;
+    font-size: 13px;
+}}
 
-_STYLE = Template("""
-QWidget {
-    color: $text;
-    font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
-    font-size: 9.5pt;
-}
-QMainWindow, QDialog, QWidget#Content, QWidget#TabBody {
-    background: $bg;
-}
-QScrollArea, QScrollArea > QWidget, QScrollArea > QWidget > QWidget {
+QScrollArea {{
     background: transparent;
     border: none;
-}
-QLabel { background: transparent; }
-QLabel#PageTitle {
-    font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
-    font-size: 20pt;
-    font-weight: 700;
-    color: $text;
-}
-QLabel#CardTitle {
-    font-size: 11.5pt;
-    font-weight: 600;
-    color: $text;
-}
-QLabel#Muted { color: $muted; }
-QLabel#Secondary { color: $text_secondary; }
-QLabel#StatTitle {
-    color: $muted;
-    font-size: 9pt;
-    font-weight: 600;
-}
-QLabel#StatValue {
-    font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
-    font-size: 22pt;
-    font-weight: 700;
-    color: $text;
-}
-QLabel#FolderChip {
-    background: $surface;
-    border: 1px solid $border;
-    border-radius: 7px;
-    padding: 3px 10px;
-    color: $text_secondary;
-    font-size: 8.8pt;
-}
-QLabel#Banner {
-    background: $surface;
-    border: 1px solid $lavender;
-    border-radius: 10px;
-    padding: 10px 14px;
-}
-QLabel#EmptyState { color: $muted; padding: 28px 16px; }
+}}
 
-QFrame#Sidebar {
-    background: $sidebar;
-    border-right: 1px solid $sidebar_border;
-}
-QFrame#Sidebar QLabel { color: $sidebar_text; }
-QLabel#AppName {
-    font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
-    font-size: 18pt;
-    font-weight: 700;
-    color: #FFFFFF;
-}
-QLabel#Tagline { color: $sidebar_muted; font-size: 8.5pt; }
-QLabel#VersionTag { color: $sidebar_muted; font-size: 8pt; }
-QPushButton#NavButton {
-    text-align: left;
-    padding: 9px 14px;
+QScrollArea > QWidget > QWidget {{
+    background: transparent;
+}}
+
+QLabel {{
+    color: {palette.text_primary};
+    background: transparent;
     border: none;
-    border-radius: 10px;
-    background: transparent;
-    color: $sidebar_text;
-    font-weight: 500;
-    outline: none;
-}
-QPushButton#NavButton:hover {
-    background: $sidebar_hover;
-    color: #FFFFFF;
-}
-QPushButton#NavButton:checked {
-    background: transparent;
-    color: #FFFFFF;
-    font-weight: 700;
-}
-QPushButton#SidebarFooterBtn {
-    text-align: left;
-    padding: 8px 12px;
-    border: 1px solid $sidebar_border;
-    border-radius: 9px;
-    background: $sidebar_hover;
-    color: $sidebar_text;
-    font-size: 8.8pt;
-    font-weight: 600;
-    outline: none;
-}
-QPushButton#SidebarFooterBtn:hover {
-    border-color: $soft;
-    color: #FFFFFF;
-}
+}}
 
-QPushButton {
-    background: $primary;
-    color: #FFFFFF;
-    border: 1px solid $primary;
+QLabel#PageTitle {{
+    font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    font-size: 24px;
+    font-weight: 700;
+    color: {palette.text_primary};
+}}
+
+QLabel#PageSubtitle {{
+    font-size: 13px;
+    color: {palette.text_muted};
+}}
+
+QLabel#SectionTitle {{
+    font-size: 15px;
+    font-weight: 600;
+    color: {palette.text_primary};
+}}
+
+QLabel#CardTitle {{
+    font-size: 14px;
+    font-weight: 600;
+    color: {palette.text_primary};
+}}
+
+QLabel#MutedText {{
+    font-size: 12px;
+    color: {palette.text_muted};
+}}
+
+QLabel#MonoText {{
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-size: 12px;
+    color: {palette.text_secondary};
+}}
+
+/* ---------- Folder Path Chip ---------- */
+QPushButton#FolderChip {{
+    background-color: {palette.surface};
+    color: {palette.text_secondary};
+    border: 1px solid {palette.border};
     border-radius: 8px;
-    padding: 7px 16px;
-    font-weight: 600;
-    outline: none;
-}
-QPushButton:hover {
-    background: $primary_hover;
-    border-color: $primary_hover;
-}
-QPushButton:pressed {
-    background: $primary_pressed;
-    border-color: $primary_pressed;
-}
-QPushButton:disabled {
-    background: $disabled;
-    border-color: $disabled;
-    color: $muted;
-}
-QPushButton#Secondary {
-    background: $surface;
-    color: $text;
-    border: 1px solid $border;
-}
-QPushButton#Secondary:hover {
-    background: $surface_hover;
-    border-color: $border_strong;
-}
-QPushButton#Secondary:pressed { background: $track; }
-QPushButton#Secondary:disabled {
-    background: $track;
-    border-color: $border;
-    color: $muted;
-}
-QPushButton#CompactSecondary {
-    background: $surface;
-    color: $text;
-    border: 1px solid $border;
-    border-radius: 7px;
-    padding: 4px 10px;
-    font-size: 8.8pt;
-    font-weight: 600;
-}
-QPushButton#CompactSecondary:hover {
-    background: $primary_soft;
-    border-color: $primary;
-    color: $primary;
-}
-QPushButton#CompactSecondary:disabled {
-    background: $track;
-    color: $muted;
-    border-color: $border;
-}
-QPushButton#GhostBtn {
-    background: transparent;
-    color: $muted;
-    border: none;
-    border-radius: 6px;
-    padding: 4px 8px;
-    font-weight: 600;
-}
-QPushButton#GhostBtn:hover {
-    background: $track;
-    color: $text;
-}
-QPushButton#LinkBtn {
-    background: transparent;
-    color: $primary;
-    border: none;
-    border-radius: 6px;
-    padding: 3px 6px;
-    font-weight: 600;
-}
-QPushButton#LinkBtn:hover {
-    background: $primary_soft;
-}
-QPushButton#SegmentBtn {
-    background: $surface;
-    color: $text_secondary;
-    border: 1px solid $border;
-    border-radius: 8px;
+    padding: 5px 10px;
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-size: 12px;
+    text-align: left;
+}}
+QPushButton#FolderChip:hover {{
+    background-color: {palette.surface_hover};
+    border-color: {palette.border_strong};
+}}
+
+/* ---------- Buttons ---------- */
+QPushButton {{
+    border-radius: {RADIUS_CONTROL}px;
     padding: 7px 14px;
+    font-size: 13px;
     font-weight: 600;
-}
-QPushButton#SegmentBtn:hover {
-    background: $surface_hover;
-    border-color: $border_strong;
-    color: $text;
-}
-QPushButton#SegmentBtn:checked {
-    background: $primary;
-    color: #FFFFFF;
-    border-color: $primary;
-}
-QPushButton#IconBtn {
-    background: $surface;
-    border: 1px solid $border;
-    border-radius: 8px;
+    min-height: 20px;
+    outline: none;
+}}
+
+QPushButton#PrimaryButton {{
+    background-color: {palette.accent};
+    color: {palette.accent_text};
+    border: 1px solid {palette.accent};
+}}
+QPushButton#PrimaryButton:hover {{
+    background-color: {palette.accent_hover};
+    border-color: {palette.accent_hover};
+}}
+QPushButton#PrimaryButton:pressed {{
+    background-color: {palette.accent_pressed};
+}}
+QPushButton#PrimaryButton:disabled {{
+    background-color: {palette.surface_subtle};
+    color: {palette.text_muted};
+    border: 1px solid {palette.border};
+}}
+
+QPushButton#SecondaryButton {{
+    background-color: {palette.surface};
+    color: {palette.text_primary};
+    border: 1px solid {palette.border_strong};
+}}
+QPushButton#SecondaryButton:hover {{
+    background-color: {palette.surface_hover};
+}}
+QPushButton#SecondaryButton:disabled {{
+    color: {palette.text_muted};
+    border-color: {palette.border};
+}}
+
+QPushButton#GhostButton {{
+    background-color: transparent;
+    color: {palette.accent};
+    border: none;
+    padding: 4px 8px;
+}}
+QPushButton#GhostButton:hover {{
+    background-color: {palette.accent_soft};
+}}
+QPushButton#GhostButton:disabled {{
+    color: {palette.text_muted};
+}}
+
+QPushButton#GhostDangerButton {{
+    background-color: transparent;
+    color: {palette.warning};
+    border: none;
+    padding: 5px 10px;
+}}
+QPushButton#GhostDangerButton:hover {{
+    background-color: {palette.warning_soft};
+}}
+
+QPushButton#IconButton {{
+    background-color: transparent;
+    color: {palette.text_muted};
+    border: none;
+    border-radius: 6px;
     padding: 5px;
     min-width: 28px;
     min-height: 28px;
-}
-QPushButton#IconBtn:hover {
-    background: $primary_soft;
-    border-color: $primary;
-}
+}}
+QPushButton#IconButton:hover {{
+    background-color: {palette.surface_hover};
+    color: {palette.text_primary};
+}}
+QPushButton#IconButton:disabled {{
+    color: {palette.border_strong};
+}}
 
-QProgressBar {
-    background: $track;
-    border: none;
-    border-radius: 4px;
-}
-QProgressBar::chunk {
-    background: $primary;
-    border-radius: 4px;
-}
-
-QListWidget {
-    background: transparent;
-    border: none;
-    outline: none;
-}
-QListWidget::item {
-    padding: 6px 6px;
-    border-bottom: 1px solid $divider;
-    border-radius: 8px;
-    margin-bottom: 2px;
-}
-QListWidget::item:hover {
-    background: $row_hover;
-}
-QListWidget::item:selected {
-    background: $primary_soft;
-    color: $text;
-    border-bottom: 1px solid transparent;
-}
-
-QTableWidget {
-    background: $surface;
-    alternate-background-color: $alt_row;
-    border: 1px solid $border;
-    border-radius: 10px;
-    selection-background-color: $primary_soft;
-    selection-color: $text;
-    outline: none;
-}
-QTableWidget::item {
-    padding: 6px 10px;
-    border-bottom: 1px solid $divider;
-}
-QTableWidget::item:hover {
-    background: $row_hover;
-}
-QTableCornerButton::section {
-    background: $bg_elevated;
-    border: none;
-    border-bottom: 1px solid $border;
-}
-QHeaderView::section {
-    background: $bg_elevated;
-    color: $muted;
-    border: none;
-    border-bottom: 1px solid $border;
-    padding: 8px 10px;
-    font-size: 8.6pt;
-    font-weight: 700;
-}
-
-QCheckBox { spacing: 8px; background: transparent; outline: none; }
-QCheckBox::indicator, QTableWidget::indicator {
-    width: 16px;
-    height: 16px;
-    border: 1.5px solid $border_strong;
-    border-radius: 4px;
-    background: $surface;
-}
-QCheckBox::indicator:hover, QTableWidget::indicator:hover { border-color: $primary; }
-QCheckBox::indicator:checked, QTableWidget::indicator:checked {
-    background: $primary;
-    border-color: $primary;
-    image: url($check_icon);
-}
-QCheckBox::indicator:disabled, QTableWidget::indicator:disabled {
-    background: $track;
-    border-color: $disabled;
-}
-
-QLineEdit {
-    background: $surface;
-    color: $text;
-    border: 1px solid $border;
-    border-radius: 8px;
-    padding: 6px 12px;
-}
-QLineEdit:hover { border-color: $border_strong; }
-QLineEdit:focus { border-color: $primary; }
-
-QComboBox {
-    background: $surface;
-    color: $text;
-    border: 1px solid $border;
-    border-radius: 8px;
-    padding: 6px 28px 6px 12px;
-    min-height: 22px;
-    outline: none;
-}
-QComboBox:hover, QComboBox:focus { border-color: $primary; }
-QComboBox::drop-down {
-    subcontrol-origin: padding;
-    subcontrol-position: top right;
-    width: 26px;
-    border: none;
-    background: transparent;
-}
-QComboBox::down-arrow { image: url($chevron_icon); width: 12px; height: 12px; }
-QComboBox QAbstractItemView {
-    background: $surface;
-    color: $text;
-    border: 1px solid $border;
-    border-radius: 0px;
-    selection-background-color: $primary_soft;
-    selection-color: $text;
-    outline: none;
+/* ---------- Segmented Filter / Theme Buttons ---------- */
+QFrame#SegmentGroup {{
+    background-color: {palette.surface_subtle};
+    border: 1px solid {palette.border};
+    border-radius: 9px;
     padding: 2px;
-}
-QComboBox QAbstractItemView::item { padding: 6px 10px; min-height: 24px; border: none; }
-QComboBox QAbstractItemView::item:selected { background: $primary_soft; color: $text; }
+}}
 
-QTabWidget::pane { border: none; background: transparent; margin-top: 8px; }
-QTabBar::tab {
+QPushButton#SegmentButton {{
+    background-color: transparent;
+    color: {palette.text_muted};
+    border: none;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QPushButton#SegmentButton:hover {{
+    color: {palette.text_primary};
+}}
+QPushButton#SegmentButton:checked {{
+    background-color: {palette.surface};
+    color: {palette.text_primary};
+    border: 1px solid {palette.border};
+    font-weight: 600;
+}}
+
+/* ---------- Settings Underline Tabs ---------- */
+QTabWidget::pane {{
+    border: none;
     background: transparent;
-    color: $muted;
+    margin-top: 14px;
+}}
+QTabBar {{
+    background: transparent;
+    border-bottom: 1px solid {palette.border};
+}}
+QTabBar::tab {{
+    background: transparent;
+    color: {palette.text_muted};
     border: none;
     border-bottom: 2px solid transparent;
-    padding: 8px 18px;
-    margin-right: 6px;
-    font-weight: 600;
+    padding: 8px 4px 10px 4px;
+    margin-right: 24px;
+    font-size: 13px;
+    font-weight: 500;
     outline: none;
-}
-QTabBar::tab:hover { color: $text; }
-QTabBar::tab:selected { color: $primary; border-bottom: 2px solid $primary; }
+}}
+QTabBar::tab:hover {{
+    color: {palette.text_primary};
+}}
+QTabBar::tab:selected {{
+    color: {palette.accent};
+    border-bottom: 2px solid {palette.accent};
+    font-weight: 600;
+}}
 
-QSplitter::handle { background: transparent; height: 10px; }
+/* ---------- Inputs & Combos ---------- */
+QLineEdit, QComboBox {{
+    background-color: {palette.surface};
+    color: {palette.text_primary};
+    border: 1px solid {palette.border_strong};
+    border-radius: 8px;
+    padding: 6px 10px;
+    min-height: 22px;
+    font-size: 13px;
+    selection-background-color: {palette.accent};
+    selection-color: #FFFFFF;
+    outline: none;
+}}
+QLineEdit:focus, QComboBox:focus {{
+    border: 1px solid {palette.accent};
+}}
+QComboBox::drop-down {{
+    border: none;
+    width: 24px;
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+}}
+QComboBox::down-arrow {{
+    image: url("{chevron}");
+    width: 12px;
+    height: 12px;
+}}
+QComboBox QAbstractItemView {{
+    background-color: {palette.surface};
+    color: {palette.text_primary};
+    border: 1px solid {palette.border_strong};
+    border-radius: 0px;
+    padding: 3px;
+    selection-background-color: {palette.surface_selected};
+    selection-color: {palette.text_primary};
+    outline: none;
+}}
 
-QScrollBar:vertical { background: transparent; width: 7px; margin: 2px 0; }
-QScrollBar::handle:vertical { background: $border_strong; border-radius: 3px; min-height: 30px; }
-QScrollBar::handle:vertical:hover { background: $soft; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QScrollBar:horizontal { background: transparent; height: 7px; margin: 0 2px; }
-QScrollBar::handle:horizontal { background: $border_strong; border-radius: 3px; min-width: 30px; }
-QScrollBar::handle:horizontal:hover { background: $soft; }
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+/* ---------- Checkboxes ---------- */
+QCheckBox {{
+    spacing: 8px;
+    color: {palette.text_primary};
+    outline: none;
+}}
+QCheckBox::indicator, QTableWidget::indicator {{
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1px solid {palette.border_strong};
+    background-color: {palette.surface};
+}}
+QCheckBox::indicator:hover, QTableWidget::indicator:hover {{
+    border-color: {palette.accent};
+}}
+QCheckBox::indicator:checked, QTableWidget::indicator:checked {{
+    background-color: {palette.accent};
+    border-color: {palette.accent};
+    image: url("{check}");
+}}
+QCheckBox::indicator:disabled, QTableWidget::indicator:disabled {{
+    background-color: {palette.surface_subtle};
+    border-color: {palette.border};
+}}
 
-QToolTip {
-    background: $surface;
-    color: $text;
-    border: 1px solid $border_strong;
+/* ---------- Tables (no cut-off cell borders) ---------- */
+QTableWidget, QTableView {{
+    background-color: {palette.surface};
+    alternate-background-color: {palette.surface};
+    color: {palette.text_primary};
+    border: none;
+    gridline-color: transparent;
+    outline: none;
+    selection-background-color: {palette.surface_selected};
+    selection-color: {palette.text_primary};
+}}
+QTableWidget::item, QTableView::item {{
+    padding: 8px 12px;
+    border-bottom: 1px solid {palette.border_subtle};
+    border-right: none;
+    border-left: none;
+}}
+QTableWidget::item:selected, QTableView::item:selected {{
+    background-color: {palette.surface_selected};
+    color: {palette.text_primary};
+    border-bottom: 1px solid {palette.border_subtle};
+    border-right: none;
+    border-left: none;
+}}
+QTableCornerButton::section {{
+    background-color: {palette.surface_subtle};
+    border: none;
+    border-bottom: 1px solid {palette.border};
+}}
+QHeaderView::section {{
+    background-color: {palette.surface_subtle};
+    color: {palette.text_muted};
+    font-size: 11px;
+    font-weight: 600;
+    padding: 9px 12px;
+    border: none;
+    border-bottom: 1px solid {palette.border};
+    text-align: left;
+}}
+
+QSplitter::handle {{
+    background: transparent;
+    border: none;
+}}
+
+/* ---------- Scrollbars ---------- */
+QScrollBar:vertical {{
+    background: transparent;
+    width: 9px;
+    margin: 2px;
+}}
+QScrollBar::handle:vertical {{
+    background: {palette.scrollbar_thumb};
+    min-height: 28px;
+    border-radius: 4px;
+}}
+QScrollBar::handle:vertical:hover {{
+    background: {palette.scrollbar_hover};
+}}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+    height: 0px;
+}}
+QScrollBar:horizontal {{
+    background: transparent;
+    height: 9px;
+    margin: 2px;
+}}
+QScrollBar::handle:horizontal {{
+    background: {palette.scrollbar_thumb};
+    min-width: 28px;
+    border-radius: 4px;
+}}
+QScrollBar::handle:horizontal:hover {{
+    background: {palette.scrollbar_hover};
+}}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
+    width: 0px;
+}}
+
+QToolTip {{
+    background-color: {palette.surface};
+    color: {palette.text_primary};
+    border: 1px solid {palette.border_strong};
     padding: 6px 10px;
     border-radius: 7px;
-}
-QMessageBox { background: $bg; }
-""")
-
-
-def build_stylesheet(theme: str) -> str:
-    """Stylesheet text for effective ``theme`` ('light' or 'dark')."""
-    tokens = dict(THEMES[theme])
-    tokens["check_icon"] = (_ASSETS_DIR / "check.svg").as_posix()
-    chevron = "chevron_dark.svg" if theme == "dark" else "chevron_light.svg"
-    tokens["chevron_icon"] = (_ASSETS_DIR / chevron).as_posix()
-    return _STYLE.substitute(tokens)
+}}
+QMessageBox {{
+    background-color: {palette.surface};
+    color: {palette.text_primary};
+}}
+"""
 
 
 def apply_theme(app: QApplication, mode: str) -> str:
     """Apply ``mode`` ('auto', 'light', 'dark') and return effective theme name."""
     effective = resolve_theme(mode, app)
-    app.setStyleSheet(build_stylesheet(effective))
+    app.setStyleSheet(build_stylesheet(get_palette(effective)))
     return effective

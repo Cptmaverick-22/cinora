@@ -1,6 +1,6 @@
 [project]
 name = "cinora"
-version = "2.0.0"
+version = "2.1.0"
 description = "Cinora - a place for everything. Safe folder organiser for Windows."
 requires-python = ">=3.12"
 license = { text = "MIT" }

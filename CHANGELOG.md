@@ -1,5 +1,25 @@
 # Changelog
 
+## [v2.1.0] — 2026-12-28
+
+### Complete UI Redesign (AI Studio v2.1)
+- **Calm, unified design system** (`#F5F7FA` / `#0B0F1A` canvas, single-elevation 1px hairline `Card` surfaces, deep slate-indigo sidebar `#162038` / `#0D1322`, muted harmonized category palette, `Segoe UI Variable` + `Cascadia Mono` tabular figures).
+- **Zero clipping & zero clutter**: unclipped word-wrapped `EmptyState` across Organiser, Duplicates, and Settings > Custom Rules; removed duplicate Scan CTAs and redundant rounded pill badges; replaced pill badges with calm unboxed `StatusLabel` indicators.
+- **Responsive Sidebar**: animated sliding active pill indicator, live monitor row hidden when off, compact `72px` icon rail collapse below `980px` window width, subtle update indicator shown only when an update is available.
+- **Dashboard**: clean 4-KPI strip with cubic count-up animations, harmonized `CategoryChart` with aligned tabular `count · size · %`, `Last session` metadata grid, and `folder_check` / `activity` run icons in Recent Activity.
+- **Organiser**: single toolbar `Scan Folder` CTA, segmented `All / Ready / Excluded / Skipped` filter bar with live counts, inline amber rename notices, colored category icons, mono `Matched by` column, muted skipped rows, and inline slim `SmoothProgressBar`.
+- **Duplicates**: grouped SHA-256 duplicate cards showing `N identical copies · size each`, short SHA-256 hash header with full hash tooltip, `Oldest copy` / `Duplicate` labels, modified date, and Explorer `Reveal` buttons.
+- **History**: concise relative destination paths (with full path hover tooltips), generous `46px` rows (bottom row never clips), unboxed `StatusLabel`, and `folder_check` / `activity` session icons.
+- **Settings**: underline tabs, fixed full-row selection in `Categories & Extensions` (no left-column white border artifact), clean single-row rule builder in `Custom Rules`, and per-row `ToggleSwitch` + `↑`/`↓` priority reorder + delete buttons.
+- **Conflict Dialog**: matches the calm rounded surface design with warning icon, mono `Original file` / `If renamed` box, and `Cancel` / `Skip File` / `Rename & Restore` actions.
+
+### App Updater (with Same-Version Modified Asset Detection)
+- New **Software Updates** card in **Settings → General & Safety** (powered by Python stdlib HTTPS — zero new dependencies; startup auto-check is **OFF** by default so Cinora stays 100% offline unless requested).
+- Detects **both** newer semantic versions (`UPDATE_AVAILABLE`) **and** modified/rebuilt release assets on the **exact same version tag** (`ASSET_UPDATED`) by comparing `SHA-256`, `asset.id`, `asset.updated_at`, `asset.size`, `release.id`, and stamped `build_info.json` (`commit_sha`, `built_at`).
+- Streams installer downloads to `%LOCALAPPDATA%\Cinora\updates\*.part`, enforces HTTPS + GitHub host allowlist, verifies exact byte size and SHA-256 digest before renaming, promotes pending fingerprints on restart, and launches `Cinora-Setup-*.exe /CLOSEAPPLICATIONS` to upgrade cleanly in place.
+
+---
+
 ## [v2.0.0] — 2026-12-27
 
 ### Installable Windows App (`setup.exe`)

@@ -1,8 +1,8 @@
 # UTF-8
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(2, 0, 0, 0),
-    prodvers=(2, 0, 0, 0),
+    filevers=(2, 1, 0, 0),
+    prodvers=(2, 1, 0, 0),
     mask=0x3F,
     flags=0x0,
     OS=0x40004,
@@ -18,12 +18,12 @@ VSVersionInfo(
           [
             StringStruct("CompanyName", "Cinora"),
             StringStruct("FileDescription", "Cinora — Safe Offline Folder Organiser"),
-            StringStruct("FileVersion", "2.0.0.0"),
+            StringStruct("FileVersion", "2.1.0.0"),
             StringStruct("InternalName", "Cinora"),
             StringStruct("LegalCopyright", "MIT License — Cinora Contributors"),
             StringStruct("OriginalFilename", "Cinora.exe"),
             StringStruct("ProductName", "Cinora"),
-            StringStruct("ProductVersion", "2.0.0"),
+            StringStruct("ProductVersion", "2.1.0"),
           ],
         )
       ]

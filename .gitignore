@@ -9,3 +9,4 @@ dist/
 *.log
 .idea/
 .vscode/
+resources/build_info.json

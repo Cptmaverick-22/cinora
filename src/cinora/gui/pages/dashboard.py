@@ -1,4 +1,4 @@
-"""Dashboard page: animated KPIs, skeleton loaders, category chart & recent activity."""
+"""Redesigned DashboardPage matching AI Studio v2.1 with real stats & history wiring."""
 from __future__ import annotations
 
 import logging
@@ -12,25 +12,20 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QPushButton,
     QScrollArea,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from cinora.context import AppContext
 from cinora.database.repositories import OperationMode, OperationStatus
-from cinora.gui.icons import get_icon, icon_pixmap
-from cinora.gui.theme import tokens_for
-from cinora.gui.widgets.animations import ToastBanner
-from cinora.gui.widgets.badges import StatusBadge
-from cinora.gui.widgets.category_chart import CategoryChart
-from cinora.gui.widgets.empty_state import EmptyStateWidget
-from cinora.gui.widgets.loading import ShimmerSkeleton, SpinnerWidget
-from cinora.gui.widgets.stat_card import Card, StatCard
+from cinora.gui.icons import get_icon, render_pixmap
+from cinora.gui.theme import SPACE_PAGE_X, SPACE_PAGE_Y, ThemePalette, get_palette
+from cinora.gui.widgets.badges import StatusLabel
+from cinora.gui.widgets.card import Card
+from cinora.gui.widgets.category_chart import CategoryBarData, CategoryChart
+from cinora.gui.widgets.stat_card import StatCard
 from cinora.services.history_manager import SessionSummary
 from cinora.services.statistics import FolderStats
 from cinora.utils.formatting import format_local_time, format_size
@@ -53,7 +48,7 @@ def describe_session(summary: SessionSummary) -> str:
     moved = counts.get("COMPLETED", 0) + counts.get("UNDONE", 0) + counts.get("UNDO_PENDING", 0)
     parts = [
         format_local_time(op.started_at),
-        "Manual" if op.mode is OperationMode.MANUAL else "Automatic",
+        "Manual" if op.mode is OperationMode.MANUAL else "Auto-Monitor",
         op.status.value.capitalize(),
         f"{moved} moved",
     ]
@@ -64,321 +59,266 @@ def describe_session(summary: SessionSummary) -> str:
     return " · ".join(parts)
 
 
-def session_badge_variant(status: OperationStatus) -> str:
-    if status is OperationStatus.COMPLETED:
-        return "success"
-    if status in (OperationStatus.PARTIAL, OperationStatus.CANCELLED, OperationStatus.INTERRUPTED):
-        return "warning"
-    if status is OperationStatus.FAILED:
-        return "danger"
-    return "info"
+def session_status_display(summary: SessionSummary) -> tuple[str, str]:
+    """Return (label, tone) for a SessionSummary."""
+    op, counts = summary.operation, summary.counts
+    completed = counts.get("COMPLETED", 0)
+    undone = counts.get("UNDONE", 0)
+    if op.status is OperationStatus.COMPLETED and undone > 0 and completed == 0:
+        return ("Undone", "neutral")
+    if op.status is OperationStatus.COMPLETED and undone > 0 and completed > 0:
+        return ("Partially Undone", "neutral")
+    if op.status is OperationStatus.COMPLETED:
+        return ("Completed", "success")
+    if op.status in (OperationStatus.PARTIAL, OperationStatus.CANCELLED, OperationStatus.INTERRUPTED):
+        return (op.status.value.capitalize(), "warning")
+    if op.status is OperationStatus.FAILED:
+        return ("Failed", "danger")
+    return (op.status.value.capitalize(), "neutral")
 
 
-class _ActivityRow(QWidget):
-    """Structured activity row with mode icon, timestamp, summary and status pill."""
-
-    def __init__(self, summary: SessionSummary, theme: str) -> None:
-        super().__init__()
-        op, counts = summary.operation, summary.counts
-        t = tokens_for(theme)
-        is_manual = op.mode is OperationMode.MANUAL
-        moved = counts.get("COMPLETED", 0) + counts.get("UNDONE", 0) + counts.get("UNDO_PENDING", 0)
-        failed = counts.get("FAILED", 0)
-        undone = counts.get("UNDONE", 0)
-
-        icon_lbl = QLabel()
-        icon_lbl.setFixedSize(30, 30)
-        icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon_lbl.setStyleSheet(
-            f"background: {t['primary_soft'] if is_manual else t['info_bg']}; border-radius: 8px;"
-        )
-        icon_lbl.setPixmap(
-            icon_pixmap("user" if is_manual else "bot", t["primary"] if is_manual else t["info"], size=15)
-        )
-
-        title = QLabel(f"{'Manual' if is_manual else 'Automatic'} organisation")
-        title.setStyleSheet(f"font-weight: 600; color: {t['text']};")
-
-        detail_parts = [format_local_time(op.started_at), f"{moved} moved"]
-        if failed:
-            detail_parts.append(f"{failed} failed")
-        if undone:
-            detail_parts.append(f"{undone} undone")
-        subtitle = QLabel(" · ".join(detail_parts))
-        subtitle.setStyleSheet(f"color: {t['muted']}; font-size: 8.6pt;")
-
-        text_col = QVBoxLayout()
-        text_col.setContentsMargins(0, 0, 0, 0)
-        text_col.setSpacing(1)
-        text_col.addWidget(title)
-        text_col.addWidget(subtitle)
-
-        badge = StatusBadge(op.status.value.capitalize(), variant=session_badge_variant(op.status))
-        badge.set_theme(theme)
-
-        row = QHBoxLayout(self)
-        row.setContentsMargins(8, 6, 8, 6)
-        row.setSpacing(12)
-        row.addWidget(icon_lbl)
-        row.addLayout(text_col, 1)
-        row.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
-
-
-class DashboardPage(QWidget):
-    """Shows totals, category distribution, last session and recent activity."""
+class DashboardPage(QScrollArea):
+    """Calm 4-KPI dashboard with category distribution, last session & recent activity."""
 
     monitoring_toggle_requested = Signal()
     navigate_requested = Signal(int)
+    history_session_requested = Signal(int)
+    toast_requested = Signal(str, str)
 
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ctx = ctx
-        self._theme = "auto"
+        self._palette: ThemePalette = get_palette("light")
         self._runner = TaskRunner(self)
         self._refresh_again = False
         self._stats_dirty = True
         self._has_loaded_once = False
         self._last_sessions: list[SessionSummary] = []
+        self._last_op_id: int | None = None
 
-        title = QLabel("Dashboard")
-        title.setObjectName("PageTitle")
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
-        self._folder = QLabel()
-        self._folder.setObjectName("FolderChip")
-        self._folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self._open_folder_btn = QPushButton()
-        self._open_folder_btn.setObjectName("IconBtn")
-        self._open_folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._open_folder_btn.setToolTip("Open folder in Explorer")
-        self._open_folder_btn.clicked.connect(lambda: _open_folder(self._ctx.root))
+        container = QWidget()
+        self.setWidget(container)
+        root = QVBoxLayout(container)
+        root.setContentsMargins(SPACE_PAGE_X, SPACE_PAGE_Y, SPACE_PAGE_X, SPACE_PAGE_Y)
+        root.setSpacing(20)
 
-        folder_row = QHBoxLayout()
-        folder_row.setSpacing(6)
-        folder_row.addWidget(self._folder)
-        folder_row.addWidget(self._open_folder_btn)
-        folder_row.addStretch(1)
+        # Header row
+        header = QHBoxLayout()
+        header.setSpacing(12)
+        title_col = QVBoxLayout()
+        title_col.setSpacing(6)
+        self._title = QLabel("Dashboard")
+        self._title.setObjectName("PageTitle")
+        self._folder_btn = QPushButton(str(ctx.root))
+        self._folder_btn.setObjectName("FolderChip")
+        self._folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._folder_btn.setToolTip("Open folder in Explorer")
+        self._folder_btn.clicked.connect(lambda: _open_folder(self._ctx.root))
+        title_col.addWidget(self._title)
+        title_col.addWidget(self._folder_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        header.addLayout(title_col, 1)
 
-        self._spinner = SpinnerWidget(16)
-        self._spinner.hide()
+        self._refresh_btn = QPushButton("  Refresh")
+        self._refresh_btn.setObjectName("SecondaryButton")
+        self._refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._refresh_btn.clicked.connect(self.refresh)
 
-        self._refresh_button = QPushButton("Refresh")
-        self._refresh_button.setObjectName("Secondary")
-        self._refresh_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._refresh_button.clicked.connect(self.refresh)
+        self._organise_btn = QPushButton("Organise Folder →")
+        self._organise_btn.setObjectName("PrimaryButton")
+        self._organise_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._organise_btn.clicked.connect(lambda: self.navigate_requested.emit(1))
 
-        self._organise_cta = QPushButton("Organise Folder")
-        self._organise_cta.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._organise_cta.clicked.connect(lambda: self.navigate_requested.emit(1))
+        header.addWidget(self._refresh_btn, 0, Qt.AlignmentFlag.AlignTop)
+        header.addWidget(self._organise_btn, 0, Qt.AlignmentFlag.AlignTop)
+        root.addLayout(header)
 
-        heading = QVBoxLayout()
-        heading.setSpacing(5)
-        heading.addWidget(title)
-        heading.addLayout(folder_row)
-
-        actions_row = QHBoxLayout()
-        actions_row.setSpacing(8)
-        actions_row.addWidget(self._spinner, 0, Qt.AlignmentFlag.AlignVCenter)
-        actions_row.addWidget(self._refresh_button)
-        actions_row.addWidget(self._organise_cta)
-
-        top = QHBoxLayout()
-        top.addLayout(heading, 1)
-        top.addLayout(actions_row)
-
-        self._banner = ToastBanner()
-
-        self._files = StatCard("Total files", icon_name="layers", accent_key="primary")
-        self._storage = StatCard("Storage used", icon_name="hard_drive", accent_key="info")
-        self._waiting = StatCard("Waiting to organise", icon_name="sparkles", accent_key="warning")
-        self._monitor = StatCard("Automatic monitoring", icon_name="activity", accent_key="success")
-        self._monitor_badge = StatusBadge("Off", variant="neutral", dot=True, pulsing=False)
-        self._monitor_btn = QPushButton("Enable")
-        self._monitor_btn.setObjectName("CompactSecondary")
+        # 4-Column KPI Row
+        kpi_grid = QGridLayout()
+        kpi_grid.setSpacing(14)
+        self.kpi_sorted = StatCard("Sorted files", "0", "Across folders")
+        self.kpi_size = StatCard("Folder size", "0 B", "Top-level categories")
+        self.kpi_waiting = StatCard("Waiting to organise", "0", "All tidy")
+        self.kpi_monitor = StatCard("Automatic monitoring", "Off", "New files stay untouched")
+        self._monitor_btn = QPushButton("Enable monitoring")
+        self._monitor_btn.setObjectName("GhostButton")
+        self._monitor_btn.setStyleSheet("padding: 2px 0px; text-align: left; min-height: 18px;")
         self._monitor_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._monitor_btn.clicked.connect(self.monitoring_toggle_requested)
-        self._monitor.add_footer_widget(self._monitor_badge)
-        self._monitor.add_footer_widget(self._monitor_btn)
-        self.set_monitoring_status("Off")
+        self._monitor_btn.clicked.connect(self.monitoring_toggle_requested.emit)
+        self.kpi_monitor.content_layout().addWidget(self._monitor_btn, 0, Qt.AlignmentFlag.AlignLeft)
 
-        self._cards = (self._files, self._storage, self._waiting, self._monitor)
-        cards_grid = QGridLayout()
-        cards_grid.setSpacing(14)
-        for column, card in enumerate(self._cards):
-            cards_grid.addWidget(card, 0, column)
-            cards_grid.setColumnStretch(column, 1)
+        for idx, card in enumerate((self.kpi_sorted, self.kpi_size, self.kpi_waiting, self.kpi_monitor)):
+            kpi_grid.addWidget(card, 0, idx)
+            kpi_grid.setColumnStretch(idx, 1)
+        root.addLayout(kpi_grid)
 
-        self._chart = CategoryChart()
-        self._chart_card = Card()
-        chart_layout = QVBoxLayout(self._chart_card)
-        chart_layout.setContentsMargins(20, 16, 20, 16)
-        chart_layout.setSpacing(12)
+        # 2-Column Main Section (Category Distribution 8 : Last Session 4)
+        mid_grid = QGridLayout()
+        mid_grid.setSpacing(16)
+
+        self._chart_card = Card(padding=(22, 20, 22, 20))
+        chart_head = QHBoxLayout()
         chart_title = QLabel("Category distribution")
-        chart_title.setObjectName("CardTitle")
-        chart_layout.addWidget(chart_title)
-        chart_layout.addWidget(self._chart)
-        chart_layout.addStretch(1)
+        chart_title.setObjectName("SectionTitle")
+        self._chart_summary = QLabel("0 files")
+        self._chart_summary.setObjectName("MutedText")
+        chart_head.addWidget(chart_title)
+        chart_head.addStretch(1)
+        chart_head.addWidget(self._chart_summary)
+        self._chart_card.content_layout().addLayout(chart_head)
+        self._chart = CategoryChart()
+        self._chart_card.content_layout().addWidget(self._chart)
+        self._chart_card.content_layout().addStretch(1)
 
-        self._last_badge = StatusBadge("Idle", variant="neutral")
-        self._last = QLabel()
-        self._last.setObjectName("Secondary")
-        self._last.setWordWrap(True)
-        self._last_meta = QLabel("")
-        self._last_meta.setObjectName("Muted")
-        self._last_meta.setWordWrap(True)
-        self._view_history_btn = QPushButton("View History")
-        self._view_history_btn.setObjectName("LinkBtn")
-        self._view_history_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._view_history_btn.clicked.connect(lambda: self.navigate_requested.emit(3))
-
-        self._last_card = Card()
-        last_layout = QVBoxLayout(self._last_card)
-        last_layout.setContentsMargins(20, 16, 20, 16)
-        last_layout.setSpacing(10)
-        last_header = QHBoxLayout()
+        self._last_card = Card(padding=(22, 20, 22, 20))
+        last_head = QHBoxLayout()
         last_title = QLabel("Last session")
-        last_title.setObjectName("CardTitle")
-        last_header.addWidget(last_title)
-        last_header.addStretch(1)
-        last_header.addWidget(self._last_badge)
-        last_layout.addLayout(last_header)
-        last_layout.addWidget(self._last)
-        last_layout.addWidget(self._last_meta)
-        last_layout.addStretch(1)
-        last_layout.addWidget(self._view_history_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        last_title.setObjectName("SectionTitle")
+        self._last_status = StatusLabel("None", "neutral")
+        last_head.addWidget(last_title)
+        last_head.addStretch(1)
+        last_head.addWidget(self._last_status)
+        self._last_card.content_layout().addLayout(last_head)
 
-        middle = QHBoxLayout()
-        middle.setSpacing(14)
-        middle.addWidget(self._chart_card, 3)
-        middle.addWidget(self._last_card, 2)
+        self._last_count = QLabel("0")
+        self._last_sub = QLabel("No runs yet")
+        self._last_sub.setObjectName("MutedText")
 
-        self._activity = QListWidget()
-        self._activity.setSelectionMode(QListWidget.SelectionMode.NoSelection)
-        self._activity.setMinimumHeight(140)
-        self._activity.setSpacing(2)
-        self._activity_skeleton = ShimmerSkeleton(mode="rows", rows=4, height=160)
-        self._activity_empty = EmptyStateWidget(
-            "history",
-            "No activity yet",
-            "Run the Organiser or enable Automatic Monitoring to see your history here.",
-            cta_text="Open Organiser",
-            cta_icon="organiser",
-        )
-        self._activity_empty.action_clicked.connect(lambda: self.navigate_requested.emit(1))
+        self._meta_when_val = QLabel("—")
+        self._meta_when_val.setObjectName("MonoText")
+        self._meta_trigger_val = QLabel("—")
+        self._meta_trigger_val.setObjectName("MonoText")
+        self._meta_undone_val = QLabel("0")
+        self._meta_undone_val.setObjectName("MonoText")
 
-        self._activity_stack = QStackedWidget()
-        self._activity_stack.addWidget(self._activity_empty)
-        self._activity_stack.addWidget(self._activity)
-        self._activity_stack.addWidget(self._activity_skeleton)
+        meta_grid = QGridLayout()
+        meta_grid.setVerticalSpacing(6)
+        meta_grid.setHorizontalSpacing(10)
+        for r, (label, widget) in enumerate(
+            (
+                ("When", self._meta_when_val),
+                ("Trigger", self._meta_trigger_val),
+                ("Undone", self._meta_undone_val),
+            )
+        ):
+            k_lbl = QLabel(label)
+            k_lbl.setObjectName("MutedText")
+            meta_grid.addWidget(k_lbl, r, 0)
+            meta_grid.addWidget(widget, r, 1, Qt.AlignmentFlag.AlignRight)
+        meta_grid.setColumnStretch(0, 1)
 
-        self._activity_card = Card()
-        self._activity_card.setMinimumHeight(210)
-        activity_layout = QVBoxLayout(self._activity_card)
-        activity_layout.setContentsMargins(20, 16, 20, 16)
-        activity_layout.setSpacing(10)
-        activity_title = QLabel("Recent activity")
-        activity_title.setObjectName("CardTitle")
-        activity_layout.addWidget(activity_title)
-        activity_layout.addWidget(self._activity_stack, 1)
+        self._view_history_btn = QPushButton("View in History →")
+        self._view_history_btn.setObjectName("GhostButton")
+        self._view_history_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._view_history_btn.clicked.connect(self._open_last_in_history)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        body = QWidget()
-        body.setObjectName("TabBody")
-        body_layout = QVBoxLayout(body)
-        body_layout.setContentsMargins(2, 2, 8, 6)
-        body_layout.setSpacing(14)
-        body_layout.addLayout(cards_grid)
-        body_layout.addLayout(middle)
-        body_layout.addWidget(self._activity_card, 1)
-        scroll.setWidget(body)
+        self._last_card.content_layout().addWidget(self._last_count)
+        self._last_card.content_layout().addWidget(self._last_sub)
+        self._last_card.content_layout().addSpacing(10)
+        self._last_card.content_layout().addLayout(meta_grid)
+        self._last_card.content_layout().addStretch(1)
+        self._last_card.content_layout().addWidget(self._view_history_btn, 0, Qt.AlignmentFlag.AlignLeft)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 22, 28, 22)
-        layout.setSpacing(14)
-        layout.addLayout(top)
-        layout.addWidget(self._banner)
-        layout.addWidget(scroll, 1)
+        mid_grid.addWidget(self._chart_card, 0, 0)
+        mid_grid.addWidget(self._last_card, 0, 1)
+        mid_grid.setColumnStretch(0, 8)
+        mid_grid.setColumnStretch(1, 4)
+        root.addLayout(mid_grid)
 
-        self._update_folder_label()
-        self._apply_icons()
+        # Recent Activity Card
+        self._activity_card = Card(padding=(0, 0, 0, 0))
+        act_head = QWidget()
+        ahl = QHBoxLayout(act_head)
+        ahl.setContentsMargins(22, 16, 22, 12)
+        act_title = QLabel("Recent activity")
+        act_title.setObjectName("SectionTitle")
+        act_cap = QLabel("Latest 5 runs")
+        act_cap.setObjectName("MutedText")
+        ahl.addWidget(act_title)
+        ahl.addStretch(1)
+        ahl.addWidget(act_cap)
+        self._activity_card.content_layout().addWidget(act_head)
+
+        self._activity_rows = QVBoxLayout()
+        self._activity_rows.setContentsMargins(0, 0, 0, 8)
+        self._activity_rows.setSpacing(0)
+        self._activity_card.content_layout().addLayout(self._activity_rows)
+        root.addWidget(self._activity_card)
+
+        root.addStretch(1)
+        self.apply_palette(self._palette)
         self._load_history()
 
-    def set_theme(self, theme: str) -> None:
-        self._theme = theme
-        for card in self._cards:
-            card.set_theme(theme)
-        self._chart_card.set_theme(theme)
-        self._last_card.set_theme(theme)
-        self._activity_card.set_theme(theme)
-        self._chart.set_theme(theme)
-        self._banner.set_theme(theme)
-        self._spinner.set_theme(theme)
-        self._monitor_badge.set_theme(theme)
-        self._last_badge.set_theme(theme)
-        self._activity_skeleton.set_theme(theme)
-        self._activity_empty.set_theme(theme)
-        self._apply_icons()
+    def _open_last_in_history(self) -> None:
+        if self._last_op_id is not None:
+            self.history_session_requested.emit(self._last_op_id)
+        else:
+            self.navigate_requested.emit(3)
+
+    def apply_palette(self, p: ThemePalette) -> None:
+        self._palette = p
+        self._folder_btn.setIcon(get_icon("folder", p.accent, size=14))
+        self._refresh_btn.setIcon(get_icon("refresh", p.text_secondary, size=14))
+        self._last_count.setStyleSheet(
+            f'font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; '
+            f"font-size: 32px; font-weight: 700; color: {p.text_primary};"
+        )
+        for card in (
+            self.kpi_sorted,
+            self.kpi_size,
+            self.kpi_waiting,
+            self.kpi_monitor,
+            self._chart_card,
+            self._last_card,
+            self._activity_card,
+        ):
+            card.apply_palette(p)
+        self._chart.apply_palette(p)
+        self._last_status.apply_palette(p)
         if self._last_sessions:
             self._render_sessions(self._last_sessions)
 
-    def _apply_icons(self) -> None:
-        t = tokens_for(self._theme)
-        self._open_folder_btn.setIcon(get_icon("folder_open", t["text_secondary"], size=15))
-        self._refresh_button.setIcon(get_icon("refresh", t["text_secondary"], size=14))
-        self._organise_cta.setIcon(get_icon("sparkles", "#FFFFFF", size=14))
+    def set_theme(self, mode: str) -> None:
+        self.apply_palette(get_palette(mode))
 
     def set_monitoring_status(self, status: str) -> None:
-        """Update the monitoring StatCard, pulsing status pill and toggle button."""
         if status == "Active":
-            self._monitor.set_accent("success")
-            self._monitor.set_value("Active", "Watching folder for new downloads.")
-            self._monitor_badge.set_status("Live", variant="success", dot=True, pulsing=True)
-            self._monitor_btn.setText("Pause")
+            self.kpi_monitor.set_value_text("Active")
+            self.kpi_monitor.set_subtitle("Watching for new downloads")
+            self._monitor_btn.setText("Pause watching")
         elif status == "Paused":
-            self._monitor.set_accent("warning")
-            self._monitor.set_value("Paused", "Watching is temporarily paused.")
-            self._monitor_badge.set_status("Paused", variant="warning", dot=True, pulsing=False)
-            self._monitor_btn.setText("Resume")
+            self.kpi_monitor.set_value_text("Paused")
+            self.kpi_monitor.set_subtitle("Watching is paused")
+            self._monitor_btn.setText("Resume watching")
         else:
-            self._monitor.set_accent("primary")
-            self._monitor.set_value("Off", "New downloads stay untouched until enabled.")
-            self._monitor_badge.set_status("Off", variant="neutral", dot=True, pulsing=False)
-            self._monitor_btn.setText("Enable")
-
-    def _update_folder_label(self) -> None:
-        self._folder.setText(str(self._ctx.root))
+            self.kpi_monitor.set_value_text("Off")
+            self.kpi_monitor.set_subtitle("New files stay untouched")
+            self._monitor_btn.setText("Enable monitoring")
 
     def mark_dirty(self) -> None:
-        """Flag cached dashboard metrics stale so the next visit refreshes smoothly."""
         self._stats_dirty = True
 
     def ensure_fresh(self) -> None:
-        """Refresh only when stale or never loaded (instant page switches)."""
         if self._stats_dirty or not self._has_loaded_once:
             self.refresh()
         else:
             self._load_history()
 
     def folder_changed(self) -> None:
-        """Call after the selected folder changes."""
-        self._update_folder_label()
+        self._folder_btn.setText(str(self._ctx.root))
         self._stats_dirty = True
         self.refresh()
 
     @Slot()
     def refresh(self) -> None:
-        """Recompute statistics in the background with smooth shimmer loading."""
         self._load_history()
         if self._runner.running:
             self._refresh_again = True
             return
         self._stats_dirty = False
-        self._refresh_button.setEnabled(False)
-        self._spinner.show()
-        if not self._has_loaded_once:
-            for card in (self._files, self._storage, self._waiting):
-                card.set_loading(True)
-            self._chart.set_loading(True)
+        self._refresh_btn.setEnabled(False)
         self._runner.start(
             StatsWorker(self._ctx.root, self._ctx.classifier),
             self._on_stats,
@@ -388,90 +328,166 @@ class DashboardPage(QWidget):
     @Slot(object)
     def _on_stats(self, stats: FolderStats) -> None:
         self._has_loaded_once = True
-        self._banner.dismiss()
-        self._files.set_value(
-            f"{stats.total_files:,}",
-            f"{stats.organised_files:,} sorted into folders",
-            numeric_value=float(stats.total_files),
-            formatter=lambda v: f"{int(round(v)):,}",
+        active_cats = sum(1 for s in stats.categories.values() if s.count > 0)
+        self.kpi_sorted.set_value_animated(stats.total_files)
+        self.kpi_sorted.set_subtitle(
+            f"Across {active_cats} folder{'s' if active_cats != 1 else ''}"
+            if active_cats
+            else "No files yet"
         )
-        self._storage.set_value(
-            format_size(stats.total_bytes),
-            f"{format_size(stats.organised_bytes)} organised",
-            numeric_value=float(stats.total_bytes),
-            formatter=lambda v: format_size(int(round(v))),
+        self.kpi_size.set_value_text(format_size(stats.total_bytes))
+        self.kpi_size.set_subtitle(f"{format_size(stats.organised_bytes)} organised")
+        self.kpi_waiting.set_value_animated(stats.loose_files)
+        self.kpi_waiting.set_subtitle(
+            format_size(stats.loose_bytes) if stats.loose_files else "All tidy"
         )
-        self._waiting.set_value(
-            f"{stats.loose_files:,}",
-            format_size(stats.loose_bytes) if stats.loose_files else "All tidy",
-            numeric_value=float(stats.loose_files),
-            formatter=lambda v: f"{int(round(v)):,}",
+
+        total_count = max(1, stats.total_files)
+        bars: list[CategoryBarData] = []
+        for name, cat in sorted(
+            ((n, s) for n, s in stats.categories.items() if s.count > 0),
+            key=lambda kv: (kv[1].count, kv[1].size),
+            reverse=True,
+        ):
+            pct = max(1, int(round((cat.count / total_count) * 100)))
+            bars.append(
+                CategoryBarData(
+                    name=name,
+                    count=cat.count,
+                    size_text=format_size(cat.size),
+                    percentage=pct,
+                )
+            )
+        self._chart_summary.setText(
+            f"{stats.total_files:,} files · {format_size(stats.total_bytes)}"
         )
-        self._chart.set_data(stats.categories, animate=True)
+        self._chart.set_data(bars)
         self._finish_refresh()
 
     @Slot(str)
     def _on_stats_error(self, message: str) -> None:
         self._has_loaded_once = True
-        self._banner.show_message(message, variant="error")
-        for card in (self._files, self._storage, self._waiting):
-            card.set_value("–")
-        self._chart.set_data({}, animate=False)
+        self.toast_requested.emit(message, "error")
+        self.kpi_sorted.set_value_text("–")
+        self.kpi_size.set_value_text("–")
+        self.kpi_waiting.set_value_text("–")
+        self._chart_summary.setText("Unable to read folder")
+        self._chart.set_data([])
         self._finish_refresh()
 
     def _finish_refresh(self) -> None:
-        self._refresh_button.setEnabled(True)
-        self._spinner.hide()
+        self._refresh_btn.setEnabled(True)
         if self._refresh_again:
             self._refresh_again = False
             self.refresh()
 
     def _load_history(self) -> None:
         try:
-            sessions = self._ctx.history.list_sessions(limit=8)
-        except Exception:  # noqa: BLE001 - dashboard must still open
+            sessions = self._ctx.history.list_sessions(limit=5)
+        except Exception:  # noqa: BLE001
             log.exception("Could not load history")
-            self._last.setText("History could not be loaded. See the log file.")
-            self._last_meta.setText("")
-            self._last_badge.set_status("Error", variant="danger")
             return
         self._last_sessions = sessions
         self._render_sessions(sessions)
 
     def _render_sessions(self, sessions: list[SessionSummary]) -> None:
-        self._activity.clear()
+        while self._activity_rows.count():
+            item = self._activity_rows.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+
+        p = self._palette
         if not sessions:
-            self._last.setText("No organisation sessions yet.")
-            self._last_meta.setText("Scan your folder on the Organiser page to run your first safe sort.")
-            self._last_badge.set_status("None", variant="neutral")
-            self._activity_stack.setCurrentIndex(0)
+            self._last_op_id = None
+            self._last_count.setText("0")
+            self._last_sub.setText("No organisation sessions yet")
+            self._meta_when_val.setText("—")
+            self._meta_trigger_val.setText("—")
+            self._meta_undone_val.setText("0")
+            self._last_status.set_status("Idle", "neutral")
+
+            empty = QLabel("Nothing has been organised yet. Run the Organiser to start journaling.")
+            empty.setObjectName("MutedText")
+            empty.setWordWrap(True)
+            empty.setContentsMargins(22, 16, 22, 22)
+            self._activity_rows.addWidget(empty)
             return
 
         latest = sessions[0]
-        self._last.setText(describe_session(latest))
-        op = latest.operation
-        self._last_meta.setText(
-            f"Session #{op.id} · {'Manual run' if op.mode is OperationMode.MANUAL else 'Automatic watcher'}"
-        )
-        self._last_badge.set_status(
-            op.status.value.capitalize(), variant=session_badge_variant(op.status)
-        )
+        op, counts = latest.operation, latest.counts
+        self._last_op_id = op.id
+        moved = counts.get("COMPLETED", 0) + counts.get("UNDONE", 0) + counts.get("UNDO_PENDING", 0)
+        undone = counts.get("UNDONE", 0)
+        st_text, st_tone = session_status_display(latest)
 
-        self._activity_stack.setCurrentIndex(1)
+        self._last_count.setText(f"{moved:,}")
+        self._last_sub.setText(f"files moved in Session #{op.id}")
+        self._meta_when_val.setText(format_local_time(op.started_at))
+        self._meta_trigger_val.setText(
+            "Manual" if op.mode is OperationMode.MANUAL else "Auto-Monitor"
+        )
+        self._meta_undone_val.setText(str(undone))
+        self._last_status.set_status(st_text, st_tone)
+
         for summary in sessions:
-            row_widget = _ActivityRow(summary, self._theme)
-            item = QListWidgetItem()
-            item.setSizeHint(row_widget.sizeHint())
-            self._activity.addItem(item)
-            self._activity.setItemWidget(item, row_widget)
+            s_op, s_counts = summary.operation, summary.counts
+            is_auto = s_op.mode is OperationMode.AUTOMATIC
+            s_moved = (
+                s_counts.get("COMPLETED", 0)
+                + s_counts.get("UNDONE", 0)
+                + s_counts.get("UNDO_PENDING", 0)
+            )
+            s_undone = s_counts.get("UNDONE", 0)
+            s_failed = s_counts.get("FAILED", 0)
+            details = [format_local_time(s_op.started_at), f"{s_moved} moved"]
+            if s_undone:
+                details.append(f"{s_undone} undone")
+            if s_failed:
+                details.append(f"{s_failed} failed")
+
+            row = QWidget()
+            row.setObjectName("ActivityRow")
+            hl = QHBoxLayout(row)
+            hl.setContentsMargins(22, 11, 22, 11)
+            hl.setSpacing(12)
+
+            icon_lbl = QLabel()
+            icon_lbl.setFixedSize(34, 34)
+            icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            icon_lbl.setPixmap(
+                render_pixmap("activity" if is_auto else "folder_check", p.accent, size=16)
+            )
+            icon_lbl.setStyleSheet(f"background-color: {p.accent_soft}; border-radius: 8px;")
+
+            col = QVBoxLayout()
+            col.setSpacing(2)
+            t_lbl = QLabel("Auto-monitor run" if is_auto else "Manual organisation")
+            t_lbl.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {p.text_primary};")
+            s_lbl = QLabel(" · ".join(details))
+            s_lbl.setStyleSheet(
+                f'font-family: "Cascadia Mono", "Consolas", monospace; font-size: 12px; color: {p.text_muted};'
+            )
+            col.addWidget(t_lbl)
+            col.addWidget(s_lbl)
+
+            r_text, r_tone = session_status_display(summary)
+            status = StatusLabel(r_text, r_tone)
+            status.apply_palette(p)
+
+            hl.addWidget(icon_lbl)
+            hl.addLayout(col, 1)
+            hl.addWidget(status)
+
+            row.setStyleSheet(
+                f"QWidget#ActivityRow {{ border-top: 1px solid {p.border_subtle}; }}"
+                f"QWidget#ActivityRow:hover {{ background-color: {p.surface_hover}; }}"
+            )
+            row.mousePressEvent = lambda _e, oid=s_op.id: self.history_session_requested.emit(oid)  # type: ignore[method-assign]
+            row.setCursor(Qt.CursorShape.PointingHandCursor)
+            self._activity_rows.addWidget(row)
 
     def shutdown(self) -> None:
-        """Stop background work and animations (window closing)."""
-        self._spinner.stop()
-        self._activity_skeleton.stop()
-        self._banner.stop_animations()
-        self._monitor_badge.stop()
         self._chart.stop_animations()
-        for card in self._cards:
+        for card in (self.kpi_sorted, self.kpi_size, self.kpi_waiting, self.kpi_monitor):
             card.stop_animations()
         self._runner.shutdown()

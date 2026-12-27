@@ -6,7 +6,7 @@
 
 **A place for everything.**
 
-[![Version](https://img.shields.io/badge/version-2.0.0-416FCB?style=flat-square)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-2.1.0-3B66D4?style=flat-square)](pyproject.toml)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-2F4F9A?style=flat-square)](#)
 [![Python](https://img.shields.io/badge/python-3.12%2B-8FA9E8?style=flat-square)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-B7A6EA?style=flat-square)](LICENSE)
@@ -27,8 +27,9 @@
 | **History & One-Click Undo** | Every move is written to SQLite as `PENDING` *before* touching disk. Restore single files or entire sessions (with Rename/Skip conflict handling). |
 | **Startup Crash Recovery** | Reconciles interrupted `PENDING` / `UNDO_PENDING` journal entries automatically on launch without ever guessing or deleting user files. |
 | **Duplicate Detection** | Groups files by size, pre-filters large files (`>128 KB`) with head+tail partial hashing, and confirms exact matches with chunked SHA-256. Strictly **identify-only** with quick Explorer reveal. |
-| **Custom Rules & Categories** | Add categories, assign/unassign extensions, reorder priority rules (`Name contains`, `Extension`, `Glob pattern`), and persist safely to JSON. |
-| **Modern Adaptive UI** | Crisp vector SVG icons, **Auto (Follow Windows)** / **Light** / **Dark** themes with matching Windows 11 titlebars, sliding sidebar indicator, smooth page transitions, shimmer skeletons, arc spinners, eased progress bars, KPI count-ups, and toggle switches. |
+| **Custom Rules & Categories** | Add categories, assign/unassign extensions, reorder priority rules (`Name contains`, `Extension`, `Glob pattern`) per row, and persist safely to JSON. |
+| **App Updater** | Offline-first update checker (manual or optional on startup) that detects **both** new versions **and** modified/rebuilt assets on the same version tag, verifies SHA-256, and upgrades in place. |
+| **Modern Adaptive UI** | Calm single-elevation hairline cards, crisp HiDPI vector SVG icons, **Auto (Follow Windows)** / **Light** / **Dark** themes with matching Win11 titlebars, responsive collapsing sidebar (`72px` icon rail below `980px`), unboxed status labels, smooth page cross-fades, toggle switches, and floating toast notifications. |
 
 ---
 
@@ -79,7 +80,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMEN
 ## Getting Started
 
 ### Option 1: Install as a Windows App (Recommended)
-Download **`Cinora-Setup-v2.0.0.exe`** from the [GitHub Releases](https://github.com/Cptmaverick-22/cinora/releases) page and run it:
+Download **`Cinora-Setup-v2.1.0.exe`** from the [GitHub Releases](https://github.com/Cptmaverick-22/cinora/releases) page and run it:
 - Installs per-user by default (no admin UAC prompt required) or optionally for all users
 - Adds Start Menu shortcut and optional Desktop icon
 - Fast native startup (no temp-folder extraction on every launch)

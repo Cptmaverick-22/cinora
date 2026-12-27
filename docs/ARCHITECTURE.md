@@ -1,4 +1,4 @@
-# Architecture (v2.0.0)
+# Architecture (v2.1.0)
 
 Layers: `gui` -> `workers` -> `services` -> `core` (+ `database` / `utils`). The GUI never mutates user files directly.
 
@@ -18,6 +18,7 @@ Layers: `gui` -> `workers` -> `services` -> `core` (+ `database` / `utils`). The
 | `services/statistics.py` | Folder totals, loose vs. organised counts (skipping `.cinora-partial-*`), and category distribution. |
 | `services/watcher.py` | `FolderWatcher` using `watchdog` with cached resolved root, thread-safe events, and multi-tick stability checks. |
 | `services/duplicates.py` | Identify-only 3-stage pipeline: size grouping -> head/tail partial hash (`>128 KB`) -> full chunked SHA-256 with throttled progress signals. |
+| `services/updater.py` | Offline-first GitHub Releases updater (stdlib HTTPS + host allowlist). Detects both newer versions and modified/rebuilt assets on the same version tag via SHA-256, `asset.id`, `asset.updated_at`, `asset.size`, `release.id`, and stamped `build_info.json`; promotes pending fingerprints on restart and verifies downloaded installers before launching `/CLOSEAPPLICATIONS`. |
 | `database/connection.py` | Connections (WAL check, `synchronous=FULL`, foreign keys, `temp_store=MEMORY`, 4 MB cache), `transaction()`, integrity check, backups, corruption recovery. |
 | `database/schema.py` | Versioned migrations via `PRAGMA user_version`; refuses databases from newer versions. |
 | `database/repositories.py` | `OperationRepository`, `MovementRepository` (compare-and-set state machine + batched `counts_for_operations`), `SettingsRepository`. Parameterised SQL only. |

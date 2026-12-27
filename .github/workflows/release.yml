@@ -59,6 +59,18 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: pytest -v
 
+      - name: Stamp build metadata for updater
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $sha = "${{ github.sha }}"
+          $builtAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          @{ version = $ver; commit_sha = $sha; built_at = $builtAt } |
+            ConvertTo-Json | Set-Content -Path "resources\build_info.json" -Encoding UTF8
+          "built_at=$builtAt" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Stamped build_info.json: v$ver @ $sha ($builtAt)"
+        id: buildmeta
+
       - name: Build optimized PyInstaller onedir bundle
         env:
           CINORA_ONEFILE: "0"
@@ -136,7 +148,9 @@ jobs:
             $pattern = "(?s)## \[v$([regex]::Escape($ver))\][^\r\n]*\r?\n(.*?)(?=\r?\n## \[|\z)"
             if ($changelog -match $pattern) {
               $section = ($Matches[1].Trim() -replace '(\r?\n---\s*)+$', '').Trim()
-              $footer = "`n`n---`n**Installer:** ``$($item.Name)`` ($([math]::Round($item.Length / 1MB, 2)) MB)  `n**SHA-256:** ``$hash``"
+              $shortSha = "${{ github.sha }}".Substring(0, 7)
+              $builtAt = "${{ steps.buildmeta.outputs.built_at }}"
+              $footer = "`n`n---`n**Installer:** ``$($item.Name)`` ($([math]::Round($item.Length / 1MB, 2)) MB)  `n**SHA-256:** ``$hash``  `n**Commit:** ``$shortSha``  `n**Built:** ``$builtAt``"
               ($section + $footer) | Set-Content -Path $notesPath -Encoding UTF8
               "has_notes=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
               "notes_path=$notesPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append

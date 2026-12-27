@@ -1,4 +1,4 @@
-"""Tests for v2.0.0 optimizations, vector icons, motion widgets, and CLI modes."""
+"""Tests for v2.1.0 optimizations, AI Studio widgets, responsive sidebar, and CLI modes."""
 from __future__ import annotations
 
 import os
@@ -24,10 +24,12 @@ from cinora.database.repositories import (
 )
 from cinora.gui.icons import AVAILABLE_ICONS, brand_logo_pixmap, get_icon, icon_pixmap
 from cinora.gui.main_window import MainWindow
+from cinora.gui.theme import SIDEBAR_COMPACT_W, SIDEBAR_EXPANDED_W, get_palette
 from cinora.gui.widgets.animated_stack import AnimatedStackedWidget
-from cinora.gui.widgets.animations import ToastBanner
-from cinora.gui.widgets.badges import StatusBadge, ToggleSwitch
-from cinora.gui.widgets.loading import ShimmerSkeleton, SmoothProgressBar, SpinnerWidget
+from cinora.gui.widgets.badges import StatusLabel, ToastBanner, ToggleSwitch
+from cinora.gui.widgets.card import Card
+from cinora.gui.widgets.empty_state import EmptyState
+from cinora.gui.widgets.loading import ShimmerSkeleton, SmoothProgressBar
 from cinora.services.duplicates import find_duplicates
 from cinora.services.history_manager import HistoryManager
 from cinora.services.organizer import build_plan
@@ -97,20 +99,16 @@ def test_batched_counts_for_operations_matches_single_queries(db):
 
 def test_find_duplicates_partial_prehash_for_large_files(tmp_path):
     root = tmp_path / "dl"
-    size = 300 * 1024  # > 128 KB threshold to exercise partial head+tail stage
+    size = 300 * 1024
     prefix = b"A" * (100 * 1024)
     suffix = b"Z" * (100 * 1024)
 
-    # Identical head/tail, different middle -> must NOT be reported as duplicates
     mid_diff_1 = b"1" * (size - len(prefix) - len(suffix))
     mid_diff_2 = b"2" * (size - len(prefix) - len(suffix))
     make_file(root / "same_edges_1.bin", prefix + mid_diff_1 + suffix)
     make_file(root / "same_edges_2.bin", prefix + mid_diff_2 + suffix)
-
-    # Different tail, same size -> skipped by partial hash stage
     make_file(root / "diff_tail.bin", prefix + mid_diff_1 + (b"Y" * len(suffix)))
 
-    # True large duplicate pair
     dup_payload = prefix + (b"M" * len(mid_diff_1)) + suffix
     d1 = make_file(root / "real_dup_1.bin", dup_payload)
     d2 = make_file(root / "Archives" / "real_dup_2.bin", dup_payload)
@@ -149,54 +147,53 @@ def test_recovery_deduplicates_leftover_partials_per_folder(db, tmp_path):
 def test_all_svg_icons_and_brand_logo_render_cleanly(qt_app):
     assert len(AVAILABLE_ICONS) >= 25
     for name in sorted(AVAILABLE_ICONS):
-        pix = icon_pixmap(name, "#416FCB", size=18)
-        assert not pix.isNull(), f"Icon '{name}' rendered null pixmap"
-        icon = get_icon(name, "#162038", size=16)
-        assert not icon.isNull(), f"QIcon '{name}' is null"
+        assert not icon_pixmap(name, "#3B66D4", size=18).isNull(), name
+        assert not get_icon(name, "#111827", size=16).isNull(), name
     assert not brand_logo_pixmap(36).isNull()
 
 
-def test_motion_and_loading_widgets_lifecycle(qt_app):
+def test_v21_widgets_lifecycle(qt_app):
+    card = Card()
+    card.apply_palette(get_palette("dark"))
+
+    empty = EmptyState("scan", "Ready", "A long description that wraps cleanly.", footnote="Safe")
+    empty.apply_palette(get_palette("light"))
+    assert empty.minimumHeight() >= 250
+
     stack = AnimatedStackedWidget()
     stack.addWidget(QLabel("One"))
     stack.addWidget(QLabel("Two"))
-    assert stack.count() == 2
-    stack.transition_to(1, animate=False)
+    stack.setCurrentIndex(1)
     assert stack.currentIndex() == 1
     stack.stop_transition()
 
-    skel = ShimmerSkeleton(mode="table", rows=4, cols=4, height=120)
-    skel.set_theme("dark")
+    skel = ShimmerSkeleton(height=16)
+    skel.apply_palette(get_palette("dark"))
     skel.stop()
 
-    spinner = SpinnerWidget(18)
-    spinner.set_theme("light")
-    spinner.stop()
-
-    bar = SmoothProgressBar(height=8)
-    bar.setRange(0, 100)
+    bar = SmoothProgressBar()
     bar.setValue(45, animate=False)
     assert bar.value() == 45
-    bar.setRange(0, 0)
+    bar.setIndeterminate(True)
     assert bar.is_indeterminate()
     bar.stop()
 
-    badge = StatusBadge("Live", variant="success", dot=True, pulsing=True)
-    badge.set_theme("dark")
-    badge.stop()
+    status = StatusLabel("Completed", "success")
+    status.set_status("Undone", "neutral")
+    status.apply_palette(get_palette("dark"))
 
-    toggle = ToggleSwitch("Dry run")
+    toggle = ToggleSwitch(False)
     assert not toggle.isChecked()
-    toggle.setChecked(True)
+    toggle.setChecked(True, animate=False)
     assert toggle.isChecked()
 
-    banner = ToastBanner()
-    banner.show_message("Done", variant="success", auto_hide_ms=0)
-    assert banner.isVisible()
-    banner.stop_animations()
+    toast = ToastBanner()
+    toast.show_message("Saved", tone="success", duration_ms=0)
+    assert toast.isVisible()
+    toast.stop()
 
 
-def test_organiser_filter_and_settings_rule_reorder(qt_app, tmp_path):
+def test_organiser_filter_segments_rule_reorder_and_responsive_sidebar(qt_app, tmp_path):
     paths = AppPaths(tmp_path / "appdata")
     paths.ensure()
     root = tmp_path / "downloads"
@@ -216,26 +213,35 @@ def test_organiser_filter_and_settings_rule_reorder(qt_app, tmp_path):
         )
         win = MainWindow(ctx)
         try:
+            # Responsive sidebar rail collapse below 980px
+            win.resize(1200, 720)
+            win.show()
+            qt_app.processEvents()
+            assert win._sidebar.width() == SIDEBAR_EXPANDED_W
+            win.resize(860, 620)
+            qt_app.processEvents()
+            assert win._sidebar.width() == SIDEBAR_COMPACT_W
+
+            # Organiser filter + segmented counts
             plan = build_plan(root, ctx.classifier)
             win.organiser._plan = plan
             win.organiser._populate_table(plan)
+            assert "All 2" in win.organiser._seg_buttons["all"].text()
             win.organiser._filter_edit.setText("invoice")
             assert not win.organiser._table.isRowHidden(0)
             assert win.organiser._table.isRowHidden(1)
             win.organiser._filter_edit.clear()
             assert not win.organiser._table.isRowHidden(1)
 
-            # Add two rules and move second rule above first
-            win.settings._rules_stack.setCurrentIndex(1)
+            # Per-row rule priority reorder
             win.settings._ctx.rules.extend(
                 [
                     SortRule("First", MatchType.NAME_CONTAINS, "inv", "Documents"),
                     SortRule("Second", MatchType.NAME_CONTAINS, "pho", "Images"),
                 ]
             )
-            win.settings._populate_rules(select_row=1)
-            assert win.settings._rule_up_btn.isEnabled()
-            win.settings._move_selected_rule(-1)
+            win.settings._populate_rules()
+            win.settings._move_rule(1, -1)
             assert [r.name for r in ctx.rules] == ["Second", "First"]
         finally:
             win.close()

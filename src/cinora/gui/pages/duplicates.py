@@ -1,34 +1,36 @@
-"""Duplicates page: identify-only duplicate finder with summary KPIs & shimmer loading."""
+"""Redesigned DuplicatesPage matching AI Studio v2.1 grouped SHA-256 cards."""
 from __future__ import annotations
 
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl, Slot
-from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtCore import Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QGridLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from cinora.context import AppContext
-from cinora.gui.icons import get_icon
-from cinora.gui.theme import tokens_for
-from cinora.gui.widgets.animations import ToastBanner
-from cinora.gui.widgets.badges import StatusBadge, ToggleSwitch
-from cinora.gui.widgets.empty_state import EmptyStateWidget
-from cinora.gui.widgets.loading import ShimmerSkeleton, SmoothProgressBar, SpinnerWidget
-from cinora.gui.widgets.stat_card import Card, StatCard
+from cinora.gui.icons import get_category_pixmap, get_icon
+from cinora.gui.theme import (
+    SPACE_PAGE_X,
+    SPACE_PAGE_Y,
+    ThemePalette,
+    get_category_color,
+    get_palette,
+)
+from cinora.gui.widgets.badges import ToggleSwitch
+from cinora.gui.widgets.card import Card
+from cinora.gui.widgets.empty_state import EmptyState
+from cinora.gui.widgets.loading import SmoothProgressBar
 from cinora.services.duplicates import DuplicateReport
 from cinora.utils.formatting import format_size
 from cinora.workers.base import TaskRunner
@@ -42,190 +44,168 @@ def _reveal_in_explorer(path: Path) -> None:
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
 
 
+def _format_modified(path: Path) -> str:
+    try:
+        dt = datetime.fromtimestamp(path.stat().st_mtime)
+        return dt.strftime("%d %b %Y")
+    except OSError:
+        return "—"
+
+
 class DuplicatesPage(QWidget):
-    """Scans for identical files by size -> partial hash -> full SHA-256 (identify-only)."""
+    """Identify-only duplicate finder rendered as calm grouped SHA-256 cards."""
+
+    toast_requested = Signal(str, str)
 
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ctx = ctx
-        self._theme = "auto"
+        self._palette: ThemePalette = get_palette("light")
         self._runner = TaskRunner(self)
         self._report: DuplicateReport | None = None
+        self._group_cards: list[Card] = []
+        self._duplicate_row_count = 0
 
+        root = QVBoxLayout(self)
+        root.setContentsMargins(SPACE_PAGE_X, SPACE_PAGE_Y, SPACE_PAGE_X, SPACE_PAGE_Y)
+        root.setSpacing(18)
+
+        # Header
+        title_col = QVBoxLayout()
+        title_col.setSpacing(4)
         title = QLabel("Duplicates")
         title.setObjectName("PageTitle")
-        self._folder = QLabel()
-        self._folder.setObjectName("FolderChip")
-        self._folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._path_lbl = QLabel(str(ctx.root))
+        self._path_lbl.setObjectName("MonoText")
+        title_col.addWidget(title)
+        title_col.addWidget(self._path_lbl)
+        root.addLayout(title_col)
 
-        heading = QVBoxLayout()
-        heading.setSpacing(5)
-        heading.addWidget(title)
-        heading.addWidget(self._folder, 0, Qt.AlignmentFlag.AlignLeft)
+        # Unified Toolbar
+        self._toolbar_card = Card(padding=(16, 14, 16, 14))
+        row = QHBoxLayout()
+        row.setSpacing(12)
 
-        self._controls_card = Card()
-        controls_layout = QHBoxLayout(self._controls_card)
-        controls_layout.setContentsMargins(16, 13, 16, 13)
-        controls_layout.setSpacing(12)
-
-        self._scan_btn = QPushButton("Scan for Duplicates")
+        self._scan_btn = QPushButton("  Scan for Duplicates")
+        self._scan_btn.setObjectName("PrimaryButton")
         self._scan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._scan_btn.clicked.connect(self.scan)
+
         self._cancel_btn = QPushButton("Cancel")
-        self._cancel_btn.setObjectName("Secondary")
+        self._cancel_btn.setObjectName("GhostDangerButton")
         self._cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._cancel_btn.hide()
         self._cancel_btn.clicked.connect(self._runner.cancel)
-        self._include_subs = ToggleSwitch("Include category folders")
-        self._include_subs.setChecked(True)
-        self._safety_badge = StatusBadge("Identify-only · Never deletes", variant="success")
 
-        controls_layout.addWidget(self._scan_btn)
-        controls_layout.addWidget(self._cancel_btn)
-        controls_layout.addWidget(self._include_subs)
-        controls_layout.addStretch(1)
-        controls_layout.addWidget(self._safety_badge)
+        self._include_toggle = ToggleSwitch(True)
+        inc_lbl = QLabel("Include category folders")
+        inc_lbl.setStyleSheet("font-size: 13px;")
 
-        # Mini KPI strip shown once a scan completes with results.
-        self._kpi_strip = QWidget()
-        self._kpi_groups = StatCard("Duplicate groups", icon_name="layers", accent_key="primary")
-        self._kpi_extras = StatCard("Extra copies", icon_name="duplicates", accent_key="warning")
-        self._kpi_reclaim = StatCard("Reclaimable space", icon_name="hard_drive", accent_key="info")
-        kpi_grid = QGridLayout(self._kpi_strip)
-        kpi_grid.setContentsMargins(0, 0, 0, 0)
-        kpi_grid.setSpacing(14)
-        for col, card in enumerate((self._kpi_groups, self._kpi_extras, self._kpi_reclaim)):
-            kpi_grid.addWidget(card, 0, col)
-            kpi_grid.setColumnStretch(col, 1)
-        self._kpi_strip.hide()
+        self._safety_note = QLabel("Identify-only · Never deletes")
 
-        self._banner = ToastBanner()
+        row.addWidget(self._scan_btn)
+        row.addWidget(self._cancel_btn)
+        row.addSpacing(6)
+        row.addWidget(self._include_toggle)
+        row.addWidget(inc_lbl)
+        row.addStretch(1)
+        row.addWidget(self._safety_note)
+        self._toolbar_card.content_layout().addLayout(row)
 
-        self._progress_box = QWidget()
-        prog_layout = QHBoxLayout(self._progress_box)
-        prog_layout.setContentsMargins(0, 0, 0, 0)
-        prog_layout.setSpacing(10)
-        self._progress_spinner = SpinnerWidget(16)
-        self._progress_bar = SmoothProgressBar(height=8)
-        self._progress_label = QLabel("")
-        self._progress_label.setObjectName("Muted")
-        prog_layout.addWidget(self._progress_spinner)
-        prog_layout.addWidget(self._progress_bar, 1)
-        prog_layout.addWidget(self._progress_label)
-        self._progress_box.hide()
+        self._progress_wrap = QWidget()
+        pl = QVBoxLayout(self._progress_wrap)
+        pl.setContentsMargins(0, 4, 0, 0)
+        pl.setSpacing(6)
+        ph = QHBoxLayout()
+        self._stage_lbl = QLabel("Grouping files by size…")
+        self._stage_lbl.setObjectName("MutedText")
+        self._pct_lbl = QLabel("0%")
+        self._pct_lbl.setObjectName("MonoText")
+        ph.addWidget(self._stage_lbl)
+        ph.addStretch(1)
+        ph.addWidget(self._pct_lbl)
+        self.progress_bar = SmoothProgressBar()
+        pl.addLayout(ph)
+        pl.addWidget(self.progress_bar)
+        self._progress_wrap.hide()
+        self._toolbar_card.content_layout().addWidget(self._progress_wrap)
+        root.addWidget(self._toolbar_card)
 
-        self._table = QTableWidget(0, 5)
-        self._table.setHorizontalHeaderLabels(["Group", "File", "Location", "Size", "Action"])
-        self._table.setAlternatingRowColors(False)
-        self._table.setShowGrid(False)
-        self._table.setWordWrap(False)
-        self._table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
-        self._table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._table.verticalHeader().setVisible(False)
-        self._table.verticalHeader().setDefaultSectionSize(44)
-        header = self._table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        self._table.setColumnWidth(0, 82)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        self._table.setColumnWidth(1, 185)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
-        self._table.setColumnWidth(3, 82)
-        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
-        self._table.setColumnWidth(4, 134)
-
-        self._empty_state = EmptyStateWidget(
-            "shield",
+        # EmptyState vs Grouped Results Stack (index 0 = empty, index 1 = results)
+        self._empty_card = Card(padding=(0, 0, 0, 0))
+        self.empty_state = EmptyState(
+            "shield_check",
             "Find duplicate files safely",
-            "Cinora groups files by size, pre-filters large files with head/tail hashing, then verifies exact matches with full SHA-256.",
-            cta_text="Scan for Duplicates",
-            cta_icon="search",
-            badge_text="Identify-only · Zero deletions",
+            "Cinora groups files by exact byte size, pre-filters large files with head/tail hashing, and confirms matches using full SHA-256 checksums.",
+            footnote="Review copies in Explorer at your own pace",
         )
-        self._empty_state.action_clicked.connect(self.scan)
-        self._skeleton = ShimmerSkeleton(mode="table", rows=7, cols=4, height=260)
+        self._empty_card.content_layout().addWidget(self.empty_state)
 
-        self._empty_or_loading = QStackedWidget()
-        self._empty_or_loading.addWidget(self._empty_state)
-        self._empty_or_loading.addWidget(self._skeleton)
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._results_host = QWidget()
+        self._results_layout = QVBoxLayout(self._results_host)
+        self._results_layout.setContentsMargins(0, 0, 0, 12)
+        self._results_layout.setSpacing(14)
+        self._scroll.setWidget(self._results_host)
 
         self._stack = QStackedWidget()
-        self._stack.addWidget(self._empty_or_loading)
-        self._stack.addWidget(self._table)
+        self._stack.addWidget(self._empty_card)
+        self._stack.addWidget(self._scroll)
+        root.addWidget(self._stack, 1)
 
-        self._results_card = Card()
-        results_layout = QVBoxLayout(self._results_card)
-        results_layout.setContentsMargins(18, 16, 18, 16)
-        results_layout.setSpacing(10)
-        results_layout.addWidget(self._progress_box)
-        results_layout.addWidget(self._stack, 1)
+        self.apply_palette(self._palette)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 22, 28, 22)
-        layout.setSpacing(14)
-        layout.addLayout(heading)
-        layout.addWidget(self._controls_card)
-        layout.addWidget(self._kpi_strip)
-        layout.addWidget(self._banner)
-        layout.addWidget(self._results_card, 1)
-
-        self._update_folder_label()
-        self._apply_icons()
-        self._sync_controls(busy=False)
-
-    def set_theme(self, theme: str) -> None:
-        self._theme = theme
-        self._controls_card.set_theme(theme)
-        self._results_card.set_theme(theme)
-        for card in (self._kpi_groups, self._kpi_extras, self._kpi_reclaim):
-            card.set_theme(theme)
-        self._include_subs.set_theme(theme)
-        self._safety_badge.set_theme(theme)
-        self._banner.set_theme(theme)
-        self._progress_spinner.set_theme(theme)
-        self._progress_bar.set_theme(theme)
-        self._empty_state.set_theme(theme)
-        self._skeleton.set_theme(theme)
-        self._apply_icons()
+    def apply_palette(self, p: ThemePalette) -> None:
+        self._palette = p
+        self._scan_btn.setIcon(get_icon("search", "#FFFFFF", size=14))
+        self._safety_note.setStyleSheet(f"color: {p.success}; font-size: 12px; font-weight: 500;")
+        self._toolbar_card.apply_palette(p)
+        self._empty_card.apply_palette(p)
+        self._include_toggle.apply_palette(p)
+        self.progress_bar.apply_palette(p)
+        self.empty_state.apply_palette(p)
         if self._report is not None and self._report.groups:
             self._populate(self._report)
 
-    def _apply_icons(self) -> None:
-        self._scan_btn.setIcon(get_icon("search", "#FFFFFF", size=14))
-
-    def _update_folder_label(self) -> None:
-        self._folder.setText(str(self._ctx.root))
+    def set_theme(self, mode: str) -> None:
+        self.apply_palette(get_palette(mode))
 
     def folder_changed(self) -> None:
-        self._update_folder_label()
+        self._path_lbl.setText(str(self._ctx.root))
         self._report = None
-        self._table.setRowCount(0)
-        self._kpi_strip.hide()
-        self._empty_state.set_content(
+        self._clear_results()
+        self.empty_state.set_content(
             "Find duplicate files safely",
-            "Cinora groups files by size, pre-filters large files with head/tail hashing, then verifies exact matches with full SHA-256.",
+            "Cinora groups files by exact byte size, pre-filters large files with head/tail hashing, and confirms matches using full SHA-256 checksums.",
+            "Review copies in Explorer at your own pace",
         )
-        self._empty_or_loading.setCurrentIndex(0)
         self._stack.setCurrentIndex(0)
-        self._banner.dismiss()
-        self._sync_controls(busy=False)
+
+    def _clear_results(self) -> None:
+        self._group_cards.clear()
+        self._duplicate_row_count = 0
+        while self._results_layout.count():
+            item = self._results_layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
 
     @Slot()
     def scan(self) -> None:
         if self._runner.running:
             return
-        self._banner.dismiss()
-        self._kpi_strip.hide()
-        self._progress_box.show()
-        self._progress_bar.setRange(0, 0)
-        self._progress_label.setText("Grouping files by size...")
-        self._empty_or_loading.setCurrentIndex(1)
-        self._stack.setCurrentIndex(0)
-        self._sync_controls(busy=True)
+        self._progress_wrap.show()
+        self.progress_bar.setIndeterminate(True)
+        self._stage_lbl.setText("Grouping files by size…")
+        self._pct_lbl.setText("…")
+        self._scan_btn.setEnabled(False)
+        self._cancel_btn.show()
+        self._include_toggle.setEnabled(False)
         self._runner.start(
             DuplicateScanWorker(
                 self._ctx.root,
-                include_subfolders=self._include_subs.isChecked(),
+                include_subfolders=self._include_toggle.isChecked(),
             ),
             self._on_scan_done,
             self._on_scan_error,
@@ -234,154 +214,169 @@ class DuplicatesPage(QWidget):
 
     @Slot(int, int, str)
     def _on_progress(self, current: int, total: int, message: str) -> None:
-        self._progress_bar.setRange(0, max(total, 1))
-        self._progress_bar.setValue(current, animate=True)
-        self._progress_label.setText(f"{current}/{total} · {message}")
+        pct = int(round((current / max(total, 1)) * 100))
+        self.progress_bar.setValue(pct, animate=True)
+        self._pct_lbl.setText(f"{pct}%")
+        self._stage_lbl.setText(message)
 
     @Slot(object)
     def _on_scan_done(self, report: DuplicateReport) -> None:
-        self._progress_box.hide()
-        self._empty_or_loading.setCurrentIndex(0)
+        self._progress_wrap.hide()
+        self.progress_bar.setIndeterminate(False)
+        self._scan_btn.setEnabled(True)
+        self._cancel_btn.hide()
+        self._include_toggle.setEnabled(True)
         self._report = report
         self._populate(report)
         if report.cancelled:
-            self._show_banner(
-                f"Scan cancelled after checking {report.files_scanned} file(s).",
-                variant="warning",
+            self.toast_requested.emit(
+                f"Scan cancelled after checking {report.files_scanned} file(s).", "warning"
             )
         elif not report.groups:
-            self._show_banner(
-                f"No duplicates found across {report.files_scanned} file(s).",
-                variant="success",
+            self.toast_requested.emit(
+                f"No duplicates found across {report.files_scanned} file(s).", "success"
             )
         else:
-            self._show_banner(
-                f"Found {len(report.groups)} duplicate group(s) "
-                f"({report.duplicate_file_count} extra copies · "
-                f"{format_size(report.total_wasted_bytes)} reclaimable).",
-                variant="info",
-            )
-        self._sync_controls(busy=False)
+            self.toast_requested.emit(f"Found {len(report.groups)} duplicate group(s).", "info")
 
     @Slot(str)
     def _on_scan_error(self, message: str) -> None:
-        self._progress_box.hide()
-        self._empty_or_loading.setCurrentIndex(0)
-        self._show_banner(message, variant="error")
-        self._sync_controls(busy=False)
+        self._progress_wrap.hide()
+        self.progress_bar.setIndeterminate(False)
+        self._scan_btn.setEnabled(True)
+        self._cancel_btn.hide()
+        self._include_toggle.setEnabled(True)
+        self.toast_requested.emit(message, "error")
 
     def _populate(self, report: DuplicateReport) -> None:
-        t = tokens_for(self._theme)
-        rows: list[tuple[int, str, Path, int]] = []
-        for idx, group in enumerate(report.groups, start=1):
-            for path in group.paths:
-                rows.append((idx, group.sha256, path, group.size))
+        p = self._palette
+        self._clear_results()
 
-        if not rows:
-            self._kpi_strip.hide()
-            self._table.setRowCount(0)
-            self._empty_state.set_content(
+        if not report.groups:
+            self.empty_state.set_content(
                 "No duplicate files found",
                 f"Checked {report.files_scanned} file(s) with zero exact SHA-256 matches.",
+                "Every file in this folder is unique",
             )
-            self._empty_or_loading.setCurrentIndex(0)
             self._stack.setCurrentIndex(0)
             return
 
-        self._kpi_strip.show()
-        self._kpi_groups.set_value(
-            f"{len(report.groups):,}",
-            f"Across {report.files_scanned:,} scanned files",
-            numeric_value=float(len(report.groups)),
-            formatter=lambda v: f"{int(round(v)):,}",
+        # Summary header strip
+        summary = QWidget()
+        sl = QHBoxLayout(summary)
+        sl.setContentsMargins(2, 2, 2, 2)
+        left_lbl = QLabel(
+            f"<b>{len(report.groups)} duplicate group{'s' if len(report.groups) != 1 else ''}</b> "
+            f"detected across {report.files_scanned:,} scanned files"
         )
-        self._kpi_extras.set_value(
-            f"{report.duplicate_file_count:,}",
-            "Identical verified copies",
-            numeric_value=float(report.duplicate_file_count),
-            formatter=lambda v: f"{int(round(v)):,}",
+        left_lbl.setStyleSheet(f"color: {p.text_secondary}; font-size: 13px;")
+        right_lbl = QLabel(f"Reclaimable:  <b>{format_size(report.total_wasted_bytes)}</b>")
+        right_lbl.setStyleSheet(
+            f'font-family: "Cascadia Mono", "Consolas", monospace; color: {p.text_primary}; font-size: 12px;'
         )
-        self._kpi_reclaim.set_value(
-            format_size(report.total_wasted_bytes),
-            "Could be freed manually",
-            numeric_value=float(report.total_wasted_bytes),
-            formatter=lambda v: format_size(int(round(v))),
-        )
+        sl.addWidget(left_lbl)
+        sl.addStretch(1)
+        sl.addWidget(right_lbl)
+        self._results_layout.addWidget(summary)
 
-        self._stack.setCurrentIndex(1)
-        self._table.setUpdatesEnabled(False)
-        try:
-            self._table.setRowCount(len(rows))
-            band_a = QColor(t["surface"])
-            band_b = QColor(t["alt_row"])
-            for row, (group_idx, full_hash, path, size) in enumerate(rows):
-                bg = band_a if group_idx % 2 == 1 else band_b
-                short_hash = full_hash[:8]
-                grp_badge = StatusBadge(f"#{group_idx}", variant="accent" if group_idx % 2 == 1 else "info")
-                grp_badge.set_theme(self._theme)
-                grp_badge.setToolTip(f"SHA-256: {full_hash}")
-                grp_holder = QWidget()
-                grp_holder.setStyleSheet(f"background: {bg.name()};")
-                grp_layout = QHBoxLayout(grp_holder)
-                grp_layout.setContentsMargins(8, 0, 4, 0)
-                grp_layout.addWidget(grp_badge, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                self._table.setCellWidget(row, 0, grp_holder)
+        for group in report.groups:
+            card = Card(padding=(0, 0, 0, 0))
+            card.apply_palette(p)
+            self._group_cards.append(card)
 
-                name_item = QTableWidgetItem(path.name)
-                name_item.setToolTip(f"{path.name}\nSHA-256: {short_hash}...")
-                name_item.setBackground(bg)
+            # Group header bar (scoped object name so child labels stay clean)
+            head = QWidget()
+            head.setObjectName("DupGroupHead")
+            head.setStyleSheet(
+                f"QWidget#DupGroupHead {{ background-color: {p.surface_subtle}; border-top-left-radius: 12px; "
+                f"border-top-right-radius: 12px; border-bottom: 1px solid {p.border}; }}"
+            )
+            hl = QHBoxLayout(head)
+            hl.setContentsMargins(18, 11, 18, 11)
+            hl.setSpacing(10)
+
+            cat_guess = self._ctx.classifier.classify(group.paths[0]).category
+            cat_color = get_category_color(cat_guess, p.is_dark)
+            ic = QLabel()
+            ic.setFixedSize(16, 16)
+            ic.setPixmap(get_category_pixmap(cat_guess, cat_color, size=15))
+
+            grp_title = QLabel(f"{len(group.paths)} identical copies")
+            grp_title.setStyleSheet(f"color: {p.text_primary}; font-size: 13px; font-weight: 600;")
+            grp_size = QLabel(f"·  {format_size(group.size)} each")
+            grp_size.setStyleSheet(
+                f'font-family: "Cascadia Mono", "Consolas", monospace; color: {p.text_muted}; font-size: 12px;'
+            )
+            short_hash = f"SHA-256  {group.sha256[:8]}…{group.sha256[-4:]}"
+            hash_lbl = QLabel(short_hash)
+            hash_lbl.setToolTip(f"Full SHA-256: {group.sha256}")
+            hash_lbl.setStyleSheet(
+                f'font-family: "Cascadia Mono", "Consolas", monospace; color: {p.text_muted}; font-size: 11px;'
+            )
+            hl.addWidget(ic)
+            hl.addWidget(grp_title)
+            hl.addWidget(grp_size)
+            hl.addStretch(1)
+            hl.addWidget(hash_lbl)
+            card.content_layout().addWidget(head)
+
+            # Determine oldest file by mtime for calm label
+            def _mtime(fp: Path) -> float:
                 try:
-                    rel_loc = str(path.parent.relative_to(report.root))
-                    loc_text = "Root folder" if rel_loc == "." else rel_loc
+                    return fp.stat().st_mtime
+                except OSError:
+                    return float("inf")
+
+            ordered = sorted(group.paths, key=_mtime)
+            for idx, path in enumerate(ordered):
+                self._duplicate_row_count += 1
+                row_w = QWidget()
+                row_w.setStyleSheet(
+                    f"border-top: {'none' if idx == 0 else f'1px solid {p.border_subtle}'};"
+                )
+                rl = QHBoxLayout(row_w)
+                rl.setContentsMargins(18, 11, 18, 11)
+                rl.setSpacing(12)
+
+                col = QVBoxLayout()
+                col.setSpacing(2)
+                try:
+                    rel_display = str(path.relative_to(report.root))
                 except ValueError:
-                    loc_text = str(path.parent)
-                loc_item = QTableWidgetItem(loc_text)
-                loc_item.setToolTip(str(path))
-                loc_item.setBackground(bg)
-                size_item = QTableWidgetItem(format_size(size))
-                size_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                size_item.setBackground(bg)
+                    rel_display = str(path)
+                top_line = QHBoxLayout()
+                top_line.setSpacing(8)
+                path_lbl = QLabel(rel_display)
+                path_lbl.setToolTip(str(path))
+                path_lbl.setStyleSheet(
+                    f'font-family: "Cascadia Mono", "Consolas", monospace; color: {p.text_primary}; font-size: 12.5px; font-weight: 500;'
+                )
+                role_lbl = QLabel("Oldest copy" if idx == 0 else "Duplicate")
+                role_lbl.setStyleSheet(f"color: {p.text_muted}; font-size: 11px;")
+                top_line.addWidget(path_lbl)
+                top_line.addWidget(role_lbl)
+                top_line.addStretch(1)
 
-                spacer_item = QTableWidgetItem("")
-                spacer_item.setBackground(bg)
-                self._table.setItem(row, 0, spacer_item)
-                self._table.setItem(row, 1, name_item)
-                self._table.setItem(row, 2, loc_item)
-                self._table.setItem(row, 3, size_item)
+                mod_lbl = QLabel(f"Modified {_format_modified(path)}")
+                mod_lbl.setStyleSheet(f"color: {p.text_muted}; font-size: 11.5px;")
+                col.addLayout(top_line)
+                col.addWidget(mod_lbl)
 
-                btn = QPushButton("Show File")
-                btn.setObjectName("CompactSecondary")
-                btn.setIcon(get_icon("external", t["text_secondary"], size=12))
-                btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                btn.setMinimumWidth(104)
-                btn.clicked.connect(lambda _checked=False, p=path: _reveal_in_explorer(p))
-                holder = QWidget()
-                holder.setStyleSheet(f"background: {bg.name()};")
-                holder_layout = QHBoxLayout(holder)
-                holder_layout.setContentsMargins(6, 4, 6, 4)
-                holder_layout.addWidget(btn)
-                self._table.setCellWidget(row, 4, holder)
-        finally:
-            self._table.setUpdatesEnabled(True)
+                reveal_btn = QPushButton("  Reveal")
+                reveal_btn.setObjectName("SecondaryButton")
+                reveal_btn.setIcon(get_icon("folder", p.text_secondary, size=13))
+                reveal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                reveal_btn.clicked.connect(lambda _c=False, fp=path: _reveal_in_explorer(fp))
 
-    def _show_banner(self, text: str, *, variant: str = "info") -> None:
-        self._banner.show_message(text, variant=variant)
+                rl.addLayout(col, 1)
+                rl.addWidget(reveal_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+                card.content_layout().addWidget(row_w)
 
-    def _sync_controls(self, *, busy: bool) -> None:
-        self._scan_btn.setEnabled(not busy)
-        self._cancel_btn.setEnabled(busy)
-        self._include_subs.setEnabled(not busy)
-        if busy:
-            self._safety_badge.set_status("Scanning...", variant="accent", dot=True, pulsing=True)
-        else:
-            self._safety_badge.set_status("Identify-only · Never deletes", variant="success", dot=False, pulsing=False)
+            self._results_layout.addWidget(card)
+
+        self._results_layout.addStretch(1)
+        self._stack.setCurrentIndex(1)
 
     def shutdown(self) -> None:
-        self._progress_spinner.stop()
-        self._progress_bar.stop()
-        self._skeleton.stop()
-        self._safety_badge.stop()
-        self._banner.stop_animations()
-        for card in (self._kpi_groups, self._kpi_extras, self._kpi_reclaim):
-            card.stop_animations()
+        self.progress_bar.stop()
         self._runner.shutdown()

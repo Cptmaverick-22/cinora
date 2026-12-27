@@ -1,89 +1,112 @@
-"""Polished centered empty-state widget with vector icon disc and optional CTA."""
+"""Rich unclipped EmptyState widget.
+
+Uses explicit top/bottom stretches, word-wrap, generous vertical margins, and
+safe minimum heights so wrapped descriptions and titles never clip on
+Organiser, Duplicates, History, or Settings > Custom Rules.
+"""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
-from cinora.gui.icons import get_icon, icon_pixmap
-from cinora.gui.theme import tokens_for
-from cinora.gui.widgets.badges import StatusBadge
+from ..icons import render_pixmap
+from ..theme import ThemePalette, get_palette
 
 
-class EmptyStateWidget(QWidget):
-    """Consistent friendly empty state across all Cinora pages."""
-
-    action_clicked = Signal()
-
+class EmptyState(QWidget):
     def __init__(
         self,
         icon_name: str,
         title: str,
         description: str,
         *,
-        cta_text: str | None = None,
-        cta_icon: str | None = None,
-        badge_text: str | None = None,
+        footnote: str = "",
+        action_label: str = "",
+        compact: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._icon_name = icon_name
-        self._cta_icon = cta_icon
-        self._theme = "auto"
+        self._palette: ThemePalette = get_palette("light")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.MinimumExpanding)
 
-        self._icon_badge = QLabel()
-        self._icon_badge.setFixedSize(56, 56)
-        self._icon_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        pad_v = 28 if compact else 48
+        self.setMinimumHeight(190 if compact else 260)
 
-        self._title_lbl = QLabel(title)
-        self._title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._desc_lbl = QLabel(description)
-        self._desc_lbl.setObjectName("Muted")
-        self._desc_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._desc_lbl.setWordWrap(True)
-        self._desc_lbl.setMaximumWidth(420)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, pad_v, 24, pad_v)
+        root.setSpacing(0)
+        root.addStretch(1)
 
-        self._badge: StatusBadge | None = None
-        self._cta_btn: QPushButton | None = None
+        self._icon_box = QLabel()
+        self._icon_box.setFixedSize(48, 48)
+        self._icon_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self._icon_box, 0, Qt.AlignmentFlag.AlignHCenter)
+        root.addSpacing(14)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 32, 24, 32)
-        layout.setSpacing(10)
-        layout.addStretch(1)
-        layout.addWidget(self._icon_badge, 0, Qt.AlignmentFlag.AlignHCenter)
-        layout.addWidget(self._title_lbl, 0, Qt.AlignmentFlag.AlignHCenter)
-        layout.addWidget(self._desc_lbl, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._title = QLabel(title)
+        self._title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._title.setWordWrap(False)
+        self._title.setMinimumHeight(24)
+        self._title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        root.addWidget(self._title, 0, Qt.AlignmentFlag.AlignHCenter)
+        root.addSpacing(6)
 
-        if badge_text:
-            self._badge = StatusBadge(badge_text, variant="success")
-            layout.addSpacing(2)
-            layout.addWidget(self._badge, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._desc = QLabel(description)
+        self._desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._desc.setWordWrap(True)
+        self._desc.setMaximumWidth(460)
+        self._desc.setMinimumHeight(38)
+        self._desc.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        root.addWidget(self._desc, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        if cta_text:
-            self._cta_btn = QPushButton(cta_text)
-            self._cta_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            self._cta_btn.clicked.connect(self.action_clicked)
-            layout.addSpacing(6)
-            layout.addWidget(self._cta_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._footnote: QLabel | None = None
+        if footnote:
+            root.addSpacing(10)
+            self._footnote = QLabel(footnote)
+            self._footnote.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._footnote.setWordWrap(True)
+            self._footnote.setMaximumWidth(460)
+            self._footnote.setMinimumHeight(20)
+            self._footnote.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+            root.addWidget(self._footnote, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        layout.addStretch(1)
-        self._apply_visuals()
+        self.action_button: QPushButton | None = None
+        if action_label:
+            root.addSpacing(16)
+            self.action_button = QPushButton(action_label)
+            self.action_button.setObjectName("PrimaryButton")
+            self.action_button.setCursor(Qt.CursorShape.PointingHandCursor)
+            root.addWidget(self.action_button, 0, Qt.AlignmentFlag.AlignHCenter)
 
-    def set_theme(self, theme: str) -> None:
-        self._theme = theme
-        self._apply_visuals()
+        root.addStretch(1)
+        self.apply_palette(self._palette)
 
-    def set_content(self, title: str, description: str) -> None:
-        self._title_lbl.setText(title)
-        self._desc_lbl.setText(description)
+    def set_content(self, title: str, description: str, footnote: str | None = None) -> None:
+        self._title.setText(title)
+        self._desc.setText(description)
+        if footnote is not None and self._footnote is not None:
+            self._footnote.setText(footnote)
 
-    def _apply_visuals(self) -> None:
-        t = tokens_for(self._theme)
-        self._icon_badge.setStyleSheet(
-            f"background: {t['primary_soft']}; border: 1px solid {t['border']}; border-radius: 28px;"
+    def apply_palette(self, p: ThemePalette) -> None:
+        self._palette = p
+        self._icon_box.setPixmap(render_pixmap(self._icon_name, p.accent, size=22))
+        self._icon_box.setStyleSheet(
+            f"background-color: {p.accent_soft}; border-radius: 12px;"
         )
-        self._icon_badge.setPixmap(icon_pixmap(self._icon_name, t["primary"], size=26))
-        self._title_lbl.setStyleSheet(f"font-size: 12pt; font-weight: 700; color: {t['text']};")
-        if self._badge is not None:
-            self._badge.set_theme(self._theme)
-        if self._cta_btn is not None and self._cta_icon:
-            self._cta_btn.setIcon(get_icon(self._cta_icon, "#FFFFFF", size=15))
+        self._title.setStyleSheet(
+            f"font-size: 15px; font-weight: 600; color: {p.text_primary};"
+        )
+        self._desc.setStyleSheet(
+            f"font-size: 13px; color: {p.text_muted};"
+        )
+        if self._footnote is not None:
+            self._footnote.setStyleSheet(
+                f"font-size: 12px; color: {p.success}; font-weight: 500;"
+            )

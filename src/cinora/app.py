@@ -26,6 +26,7 @@ from cinora.gui.theme import THEME_MODES, apply_theme
 from cinora.services.config_store import load_classifier
 from cinora.services.history_manager import HistoryManager
 from cinora.services.recovery import recover_incomplete
+from cinora.services.updater import promote_pending_fingerprint
 from cinora.utils.logging import setup_logging
 from cinora.utils.paths import AppPaths
 from cinora.utils.windows import get_downloads_dir
@@ -207,6 +208,7 @@ def run(argv: list[str] | None = None) -> int:
             )
 
         settings = SettingsRepository(opened.conn)
+        promote_pending_fingerprint(settings, APP_VERSION)
         theme = settings.get("theme", "auto")
         if theme not in THEME_MODES:
             theme = "auto"

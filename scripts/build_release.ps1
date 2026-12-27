@@ -34,6 +34,12 @@ if (Test-Path "dist\Cinora") { Remove-Item "dist\Cinora" -Recurse -Force }
 if (Test-Path "dist\installer") { Remove-Item "dist\installer" -Recurse -Force }
 New-Item -ItemType Directory -Path "dist\installer" -Force | Out-Null
 
+Write-Host "Stamping resources\build_info.json..." -ForegroundColor Cyan
+$Sha = (git rev-parse HEAD 2>$null)
+$BuiltAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+@{ version = $Version; commit_sha = "$Sha"; built_at = $BuiltAt } |
+    ConvertTo-Json | Set-Content -Path "resources\build_info.json" -Encoding UTF8
+
 Write-Host "Building PyInstaller onedir bundle (dist\Cinora\)..." -ForegroundColor Cyan
 $env:CINORA_ONEFILE = "0"
 & $PyInstaller --noconfirm cinora.spec

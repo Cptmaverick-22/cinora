@@ -143,7 +143,6 @@ def test_settings_page_persists_rules_and_extensions(qt_app, gui_context):
         win._show_page(4)
         assert win.settings._tabs.count() == 3
         assert win.settings._rules_stack.currentIndex() == 0
-        assert not win.settings._remove_rule_btn.isEnabled()
 
         win.settings._theme_buttons["dark"].click()
         assert gui_context.theme == "dark"
@@ -181,7 +180,8 @@ def test_duplicates_page_and_minimum_window_size(qt_app, gui_context):
         win.duplicates.scan()
         _wait_for_runner(qt_app, win.duplicates._runner)
         assert win.duplicates._stack.currentIndex() == 1
-        assert win.duplicates._table.rowCount() == 2
+        assert win.duplicates._duplicate_row_count == 2
+        assert len(win.duplicates._group_cards) == 1
 
         win._on_dashboard_monitor_toggle()
         assert win.monitor.is_running
