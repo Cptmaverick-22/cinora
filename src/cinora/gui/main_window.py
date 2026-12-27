@@ -1,18 +1,12 @@
-"""Main window: sidebar navigation, stacked pages, smooth transitions & monitoring."""
+"""Main window: sidebar navigation, animated stacked pages, live theme & monitoring."""
 from __future__ import annotations
 
 import logging
+import sys
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import (
-    QApplication,
-    QGraphicsOpacityEffect,
-    QHBoxLayout,
-    QMainWindow,
-    QStackedWidget,
-    QWidget,
-)
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QWidget
 
 from cinora.config import APP_NAME, APP_TAGLINE
 from cinora.context import AppContext
@@ -21,31 +15,51 @@ from cinora.gui.pages.duplicates import DuplicatesPage
 from cinora.gui.pages.history import HistoryPage
 from cinora.gui.pages.organiser import OrganiserPage
 from cinora.gui.pages.settings import SettingsPage
-from cinora.gui.theme import THEME_MODES, apply_theme
+from cinora.gui.theme import THEME_MODES, apply_theme, resolve_theme
+from cinora.gui.widgets.animated_stack import AnimatedStackedWidget
 from cinora.gui.widgets.sidebar import Sidebar
 from cinora.workers.monitor_worker import MonitorController
 
 log = logging.getLogger(__name__)
 
 NAV_ITEMS = [
-    ("🏠", "Dashboard"),
-    ("🗂️", "Organiser"),
-    ("📑", "Duplicates"),
-    ("🕘", "History"),
-    ("⚙️", "Settings"),
+    ("dashboard", "Dashboard"),
+    ("organiser", "Organiser"),
+    ("duplicates", "Duplicates"),
+    ("history", "History"),
+    ("settings", "Settings"),
 ]
+
+
+def _apply_windows_titlebar_theme(hwnd: int, is_dark: bool) -> None:
+    """Sync Windows 10/11 native titlebar chrome with Cinora's effective theme."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    try:
+        import ctypes
+
+        dwmapi = ctypes.windll.dwmapi
+        value = ctypes.c_int(1 if is_dark else 0)
+        # DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Win10 20H1+/Win11; 19 on older Win10).
+        res = dwmapi.DwmSetWindowAttribute(
+            ctypes.c_void_p(hwnd), 20, ctypes.byref(value), ctypes.sizeof(value)
+        )
+        if res != 0:
+            dwmapi.DwmSetWindowAttribute(
+                ctypes.c_void_p(hwnd), 19, ctypes.byref(value), ctypes.sizeof(value)
+            )
+    except Exception:  # noqa: BLE001 - cosmetic only; never block window lifecycle
+        pass
 
 
 class MainWindow(QMainWindow):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
         self._ctx = ctx
-        self._page_anim: QPropertyAnimation | None = None
-        self._anim_target: QWidget | None = None
 
         self.setWindowTitle(f"{APP_NAME} — {APP_TAGLINE}")
-        self.resize(1120, 720)
-        self.setMinimumSize(900, 600)
+        self.resize(1140, 740)
+        self.setMinimumSize(920, 620)
 
         self.dashboard = DashboardPage(ctx)
         self.organiser = OrganiserPage(ctx)
@@ -53,7 +67,7 @@ class MainWindow(QMainWindow):
         self.history = HistoryPage(ctx)
         self.settings = SettingsPage(ctx)
 
-        self._stack = QStackedWidget()
+        self._stack = AnimatedStackedWidget()
         self._stack.setObjectName("Content")
         for page in (
             self.dashboard,
@@ -65,11 +79,12 @@ class MainWindow(QMainWindow):
             self._stack.addWidget(page)
 
         self.monitor = MonitorController(ctx, self)
-        self.monitor.status_changed.connect(self.dashboard.set_monitoring_status)
+        self.monitor.status_changed.connect(self._on_monitor_status_changed)
         self.monitor.file_organised.connect(self._on_auto_organised)
         self.monitor.error_occurred.connect(self._on_monitor_error)
 
         self.dashboard.monitoring_toggle_requested.connect(self._on_dashboard_monitor_toggle)
+        self.dashboard.navigate_requested.connect(self._navigate_from_child)
         self.organiser.folder_changed.connect(self._on_folder_changed_from_organiser)
         self.organiser.organised.connect(self._on_data_mutated)
         self.history.history_changed.connect(self._on_data_mutated)
@@ -82,7 +97,7 @@ class MainWindow(QMainWindow):
         self._sidebar.page_selected.connect(self._show_page)
         self._sidebar.theme_toggled.connect(self._toggle_theme)
         self._sidebar.set_theme_name(ctx.theme)
-        self._sidebar.select(0)
+        self._sidebar.select(0, animate=False)
 
         central = QWidget()
         row = QHBoxLayout(central)
@@ -96,55 +111,37 @@ class MainWindow(QMainWindow):
         if isinstance(app, QApplication):
             app.styleHints().colorSchemeChanged.connect(self._on_system_color_scheme_changed)
 
+        self._sync_child_themes(ctx.theme)
+
         if ctx.auto_monitor:
             self.monitor.start()
         else:
-            self.dashboard.set_monitoring_status("Off")
+            self._on_monitor_status_changed("Off")
 
         QTimer.singleShot(0, self.dashboard.refresh)
 
-    def _animate_page(self, page: QWidget) -> None:
-        if self._page_anim is not None:
-            self._page_anim.stop()
-            self._page_anim = None
-        if self._anim_target is not None:
-            self._anim_target.setGraphicsEffect(None)
-            self._anim_target = None
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        _apply_windows_titlebar_theme(int(self.winId()), resolve_theme(self._ctx.theme) == "dark")
 
-        effect = QGraphicsOpacityEffect(page)
-        effect.setOpacity(0.0)
-        page.setGraphicsEffect(effect)
-        anim = QPropertyAnimation(effect, b"opacity", self)
-        anim.setDuration(150)
-        anim.setStartValue(0.0)
-        anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-        def _cleanup() -> None:
-            if self._anim_target is page:
-                page.setGraphicsEffect(None)
-                self._anim_target = None
-            if self._page_anim is anim:
-                self._page_anim = None
-
-        anim.finished.connect(_cleanup)
-        self._anim_target = page
-        self._page_anim = anim
-        anim.start()
+    def _navigate_from_child(self, index: int) -> None:
+        self._sidebar.select(index, animate=True)
+        self._show_page(index)
 
     def _show_page(self, index: int) -> None:
         previous = self._stack.currentIndex()
-        self._stack.setCurrentIndex(index)
         if index != previous:
-            current = self._stack.currentWidget()
-            if current is not None:
-                self._animate_page(current)
+            self._stack.transition_to(index, animate=True)
         if index == 0:
-            self.dashboard.refresh()
+            self.dashboard.ensure_fresh()
         elif index == 3:
-            self.history.refresh()
+            self.history.ensure_fresh()
         elif index == 4:
             self.settings.refresh()
+
+    def _on_monitor_status_changed(self, status: str) -> None:
+        self.dashboard.set_monitoring_status(status)
+        self._sidebar.set_monitoring_status(status)
 
     def _on_dashboard_monitor_toggle(self) -> None:
         if not self.monitor.is_running:
@@ -180,13 +177,28 @@ class MainWindow(QMainWindow):
         self.monitor.refresh_config()
 
     def _on_classifier_changed(self) -> None:
-        self.dashboard.refresh()
+        self.dashboard.mark_dirty()
         self.organiser.folder_changed_externally()
         self.monitor.refresh_config()
 
     def _on_data_mutated(self) -> None:
-        self.dashboard.refresh()
-        self.history.refresh()
+        self.dashboard.mark_dirty()
+        self.history.mark_dirty()
+        if self._stack.currentIndex() == 0:
+            self.dashboard.refresh()
+        elif self._stack.currentIndex() == 3:
+            self.history.refresh()
+
+    def _sync_child_themes(self, mode: str) -> None:
+        effective = resolve_theme(mode)
+        self._sidebar.set_theme(effective)
+        self.dashboard.set_theme(effective)
+        self.organiser.set_theme(effective)
+        self.duplicates.set_theme(effective)
+        self.history.set_theme(effective)
+        self.settings.set_theme(effective)
+        if self.isVisible():
+            _apply_windows_titlebar_theme(int(self.winId()), effective == "dark")
 
     def _toggle_theme(self) -> None:
         idx = THEME_MODES.index(self._ctx.theme) if self._ctx.theme in THEME_MODES else 0
@@ -198,6 +210,7 @@ class MainWindow(QMainWindow):
             app = QApplication.instance()
             if isinstance(app, QApplication):
                 apply_theme(app, "auto")
+            self._sync_child_themes("auto")
 
     def _apply_theme(self, theme: str) -> None:
         self._ctx.theme = theme
@@ -205,6 +218,7 @@ class MainWindow(QMainWindow):
         if isinstance(app, QApplication):
             apply_theme(app, theme)
         self._sidebar.set_theme_name(theme)
+        self._sync_child_themes(theme)
         self.settings.refresh()
         try:
             self._ctx.settings.set("theme", theme)
@@ -212,8 +226,8 @@ class MainWindow(QMainWindow):
             log.exception("Could not save the theme setting")
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self._page_anim is not None:
-            self._page_anim.stop()
+        self._stack.stop_transition()
+        self._sidebar.stop_animations()
         app = QApplication.instance()
         if isinstance(app, QApplication):
             try:
@@ -225,4 +239,5 @@ class MainWindow(QMainWindow):
         self.organiser.shutdown()
         self.duplicates.shutdown()
         self.history.shutdown()
+        self.settings.shutdown()
         super().closeEvent(event)

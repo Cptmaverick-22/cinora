@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import stat
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -106,22 +108,59 @@ def build_plan(
     if scan is None:
         scan = scan_directory(root, classifier, cancel=cancel)
     plan = OrganizePlan(root=root, skipped=list(scan.skipped))
-    reserved: set[Path] = set()
+    folder_status_cache: dict[Path, tuple[PlanStatus, str]] = {}
+    dir_names_cache: dict[Path, set[str]] = {}
+
+    def _folder_status(folder: Path) -> tuple[PlanStatus, str]:
+        cached = folder_status_cache.get(folder)
+        if cached is not None:
+            return cached
+        try:
+            st = folder.lstat()
+        except FileNotFoundError:
+            result = (PlanStatus.READY, "")
+        except OSError as exc:
+            result = (
+                PlanStatus.BLOCKED,
+                f"Cannot inspect category folder: {exc.strerror or exc}",
+            )
+        else:
+            if not stat.S_ISDIR(st.st_mode) or is_link_or_reparse(st):
+                result = (
+                    PlanStatus.BLOCKED,
+                    "Category folder path is unusable (a file or link is in the way).",
+                )
+            else:
+                result = (PlanStatus.READY, "")
+        folder_status_cache[folder] = result
+        return result
+
+    def _folder_names(folder: Path) -> set[str]:
+        cached = dir_names_cache.get(folder)
+        if cached is not None:
+            return cached
+        names: set[str] = set()
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    names.add(os.path.normcase(entry.name))
+        except OSError:
+            pass
+        dir_names_cache[folder] = names
+        return names
+
     for f in scan.files:
         folder = root / f.category
-        note, status = "", PlanStatus.READY
-        try:
-            if folder.is_symlink() or (folder.exists() and (
-                not folder.is_dir() or is_link_or_reparse(folder.lstat()))):
-                status, note = PlanStatus.BLOCKED, "Category folder path is unusable (a file or link is in the way)."
-        except OSError as exc:
-            status, note = PlanStatus.BLOCKED, f"Cannot inspect category folder: {exc.strerror or exc}"
+        status, note = _folder_status(folder)
         dest = folder / f.path.name
         if status is not PlanStatus.BLOCKED:
+            existing = _folder_names(folder)
             dest = unique_destination(
-                folder, f.path.name, exists=lambda p: p.exists() or p.is_symlink() or p in reserved
+                folder,
+                f.path.name,
+                exists=lambda p, _ex=existing: os.path.normcase(p.name) in _ex,
             )
-            reserved.add(dest)
+            existing.add(os.path.normcase(dest.name))
             if dest.name != f.path.name:
                 status, note = PlanStatus.RENAME, f"Name taken; will be saved as '{dest.name}'."
         plan.items.append(PlannedMove(f.path, f.size, f.category, folder, dest, status, note, f.rule_name))

@@ -10,6 +10,7 @@ Guarantees (see docs/SAFETY.md):
 from __future__ import annotations
 
 import errno
+import hashlib
 import logging
 import os
 import shutil
@@ -20,7 +21,7 @@ from enum import Enum
 from pathlib import Path
 
 from cinora.core.validator import PARTIAL_PREFIX, is_regular_file
-from cinora.utils.hashing import sha256_file
+from cinora.utils.hashing import CHUNK_SIZE, sha256_file
 
 log = logging.getLogger(__name__)
 
@@ -190,26 +191,42 @@ def _verify_rename(source: Path, dest: Path, size: int, renamed: bool) -> MoveRe
     return _fail(source, size, "Move could not be verified; check both locations.")
 
 
+def _copy_and_sha256(src: Path, dst: Path, chunk_size: int = CHUNK_SIZE) -> str:
+    """Copy ``src`` to ``dst`` while computing the SHA-256 of bytes read."""
+    digest = hashlib.sha256()
+    with open(src, "rb") as reader, open(dst, "wb") as writer:
+        while chunk := reader.read(chunk_size):
+            digest.update(chunk)
+            writer.write(chunk)
+    shutil.copystat(src, dst)
+    return digest.hexdigest()
+
+
 def _copy_verify_delete(
     source: Path, destination_dir: Path, name: str, size: int, verify_hash: bool
 ) -> MoveResult:
     """Cross-volume move: copy -> verify -> place under final name -> delete source.
 
     The copy is written under a ``.cinora-partial-*`` name so an interruption
-    never leaves something that looks like a finished file. The source is only
-    removed after every check passes; any failure leaves the source untouched.
+    never leaves something that looks like a finished file. When ``verify_hash``
+    is enabled, the source digest is computed during copy and then compared
+    against the written partial file (2 passes instead of 3).
     """
     partial = destination_dir / f"{PARTIAL_PREFIX}{uuid.uuid4().hex}"
     final: Path | None = None
     try:
         before = source.stat()
-        shutil.copy2(source, partial)
+        if verify_hash:
+            source_digest = _copy_and_sha256(source, partial)
+        else:
+            shutil.copy2(source, partial)
+            source_digest = None
         if partial.stat().st_size != size:
             raise _VerificationError("Copied file size does not match the original.")
         after = source.stat()
         if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
             raise _VerificationError("The file changed while it was being copied.")
-        if verify_hash and sha256_file(partial) != sha256_file(source):
+        if verify_hash and sha256_file(partial) != source_digest:
             raise _VerificationError("Copied file checksum does not match the original.")
         for candidate_name in candidate_names(name):
             candidate = destination_dir / candidate_name

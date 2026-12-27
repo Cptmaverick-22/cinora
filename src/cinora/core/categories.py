@@ -37,6 +37,7 @@ class CategoryRegistry:
     def __init__(self, categories: Mapping[str, Iterable[str]] | None = None) -> None:
         source = DEFAULT_CATEGORIES if categories is None else categories
         self._categories: dict[str, set[str]] = {}
+        self._ext_map: dict[str, str] = {}
         self._fallback = OTHERS
         for name, extensions in source.items():
             self.add_category(name, extensions)
@@ -61,12 +62,11 @@ class CategoryRegistry:
         return name in self._categories
 
     def category_for_extension(self, extension: str) -> str:
-        """Category for an extension (without dot); fallback if unknown."""
+        """Category for an extension (without dot); fallback if unknown. O(1)."""
         ext = normalize_extension(extension)
-        for name, exts in self._categories.items():
-            if ext and ext in exts:
-                return name
-        return self._fallback
+        if not ext:
+            return self._fallback
+        return self._ext_map.get(ext, self._fallback)
 
     def add_category(self, name: str, extensions: Iterable[str] = ()) -> None:
         """Create a category; its extensions are moved from other categories."""
@@ -84,15 +84,18 @@ class CategoryRegistry:
             raise ValueError(f"Invalid extension: {extension!r}")
         if category not in self._categories:
             raise KeyError(category)
-        for exts in self._categories.values():
-            exts.discard(ext)
+        previous = self._ext_map.get(ext)
+        if previous is not None and previous != category:
+            self._categories[previous].discard(ext)
         self._categories[category].add(ext)
+        self._ext_map[ext] = category
 
     def remove_extension(self, extension: str) -> None:
         """Unassign an extension; it will fall back to the default category."""
         ext = normalize_extension(extension)
-        for exts in self._categories.values():
-            exts.discard(ext)
+        previous = self._ext_map.pop(ext, None)
+        if previous is not None:
+            self._categories[previous].discard(ext)
 
     def rename_category(self, old: str, new: str) -> None:
         """Rename a category (and therefore its folder)."""
@@ -103,9 +106,12 @@ class CategoryRegistry:
             clean.lower() == n.lower() for n in self._categories
         ):
             raise ValueError(f"Category '{clean}' already exists.")
+        exts_moved = self._categories[old]
         self._categories = {
             (clean if n == old else n): e for n, e in self._categories.items()
         }
+        for ext in exts_moved:
+            self._ext_map[ext] = clean
         if self._fallback == old:
             self._fallback = clean
 
@@ -113,7 +119,10 @@ class CategoryRegistry:
         """Remove a category; its extensions fall back to the default category."""
         if name == self._fallback:
             raise ValueError("The fallback category cannot be removed.")
-        del self._categories[name]
+        removed = self._categories.pop(name)
+        for ext in removed:
+            if self._ext_map.get(ext) == name:
+                del self._ext_map[ext]
 
     def to_dict(self) -> dict[str, list[str]]:
         """JSON-serialisable snapshot."""

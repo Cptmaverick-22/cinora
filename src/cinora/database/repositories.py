@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path, PurePath
@@ -152,6 +153,22 @@ class MovementRepository:
             "SELECT status, COUNT(*) AS n FROM file_movements WHERE operation_id=? GROUP BY status",
             (operation_id,)).fetchall()
         return {r["status"]: r["n"] for r in rows}
+
+    def counts_for_operations(self, operation_ids: Sequence[int]) -> dict[int, dict[str, int]]:
+        """Return ``{operation_id: {status: count}}`` in a single SQL query."""
+        ids = [int(op_id) for op_id in operation_ids]
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        rows = self._conn.execute(
+            f"SELECT operation_id, status, COUNT(*) AS n FROM file_movements "
+            f"WHERE operation_id IN ({placeholders}) GROUP BY operation_id, status",
+            ids,
+        ).fetchall()
+        grouped: dict[int, dict[str, int]] = {op_id: {} for op_id in ids}
+        for row in rows:
+            grouped[int(row["operation_id"])][row["status"]] = int(row["n"])
+        return grouped
 
     def transition(self, movement_id: int, expected: MovementStatus, new: MovementStatus, *,
                    destination_path: Path | str | None = None,

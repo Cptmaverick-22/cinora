@@ -6,12 +6,12 @@
 
 **A place for everything.**
 
-[![Version](https://img.shields.io/badge/version-1.0.0-416FCB?style=flat-square)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-2.0.0-416FCB?style=flat-square)](pyproject.toml)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-2F4F9A?style=flat-square)](#)
 [![Python](https://img.shields.io/badge/python-3.12%2B-8FA9E8?style=flat-square)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-B7A6EA?style=flat-square)](LICENSE)
 
-*A lightweight, 100% offline Windows desktop utility that organises your Downloads (or any chosen) folder safely—with live preview, crash-safe SQLite journaling, full undo, automatic monitoring, and duplicate detection.*
+*A lightweight, 100% offline Windows desktop utility that organises your Downloads (or any chosen) folder safely—with live preview, crash-safe SQLite journaling, full undo, automatic monitoring, duplicate detection, and a modern animated UI.*
 
 </div>
 
@@ -21,14 +21,14 @@
 
 | Feature | What It Does |
 |---|---|
-| **Manual Organiser** | Scan a folder, preview every planned move, exclude individual files, simulate with **Dry-Run**, and execute with live progress & cancel support. |
+| **Manual Organiser** | Scan a folder, filter live preview results, exclude individual files, simulate with **Dry-Run**, and execute with smooth animated progress & cancel support. |
 | **Automatic Monitoring** | Watch your target folder in real time using `watchdog` with multi-tick download-stability checks so active browser downloads are never touched early. |
-| **Safe File Movement** | Never overwrites (`name (1).ext` conflict naming), never follows symlinks/junctions, and verifies cross-volume copies with size + SHA-256 before removing the source. |
+| **Safe File Movement** | Never overwrites (`name (1).ext` conflict naming), never follows symlinks/junctions, and verifies cross-volume copies with single-pass SHA-256 + read-back verification before removing the source. |
 | **History & One-Click Undo** | Every move is written to SQLite as `PENDING` *before* touching disk. Restore single files or entire sessions (with Rename/Skip conflict handling). |
 | **Startup Crash Recovery** | Reconciles interrupted `PENDING` / `UNDO_PENDING` journal entries automatically on launch without ever guessing or deleting user files. |
-| **Duplicate Detection** | Groups files by size and verifies with chunked SHA-256. Strictly **identify-only** with quick reveal in Windows Explorer. |
-| **Custom Rules & Categories** | Add categories, reassign extensions, and define ordered rules (`Name contains`, `Extension`, `Glob pattern`) persisted to JSON. |
-| **Adaptive Themes** | **Auto (Follow Windows)**, **Light**, and **Dark** themes with live OS color-scheme switching. |
+| **Duplicate Detection** | Groups files by size, pre-filters large files (`>128 KB`) with head+tail partial hashing, and confirms exact matches with chunked SHA-256. Strictly **identify-only** with quick Explorer reveal. |
+| **Custom Rules & Categories** | Add categories, assign/unassign extensions, reorder priority rules (`Name contains`, `Extension`, `Glob pattern`), and persist safely to JSON. |
+| **Modern Adaptive UI** | Crisp vector SVG icons, **Auto (Follow Windows)** / **Light** / **Dark** themes with matching Windows 11 titlebars, sliding sidebar indicator, smooth page transitions, shimmer skeletons, arc spinners, eased progress bars, KPI count-ups, and toggle switches. |
 
 ---
 
@@ -50,17 +50,22 @@ See [docs/SAFETY.md](docs/SAFETY.md) for the full specification.
 ```text
 cinora/
 ├── main.py                         # Desktop application entry point
-├── cinora.spec                     # PyInstaller standalone .exe spec
-├── .github/workflows/release.yml   # Windows CI & v1.0 release pipeline
+├── cinora.spec                     # Optimized PyInstaller spec (onedir default, CINORA_ONEFILE=1 portable)
+├── installer/
+│   ├── cinora.iss                  # Inno Setup 6 Windows installer wizard (setup.exe)
+│   └── version_info.txt            # Windows PE version resource metadata
+├── .github/workflows/release.yml   # Windows CI, smoke test, installer & release pipeline
 ├── resources/                      # Application icons (SVG, PNG, ICO)
-├── scripts/dry_run.py              # Safe CLI dry-run preview tool
+├── scripts/
+│   ├── build_release.ps1           # Repeatable local build + installer + SHA256SUMS script
+│   └── dry_run.py                  # Safe CLI dry-run preview tool
 ├── docs/                           # ARCHITECTURE.md & SAFETY.md
 └── src/cinora/
-    ├── core/                       # Pure domain logic (categories, rules, classifier, validator, scanner, safe mover)
-    ├── services/                   # Organizer, history, undo, crash recovery, stats, config_store, watcher, duplicates
+    ├── core/                       # O(1) categories, rules, pre-compiled classifier, validator, scanner, safe mover
+    ├── services/                   # Organizer (cached planning), history (batched queries), undo, recovery, stats, watcher, duplicates (partial pre-hash)
     ├── database/                   # SQLite WAL connection, versioned migrations, compare-and-set repositories
     ├── workers/                    # QThread background workers & MonitorController
-    ├── gui/                        # PySide6 MainWindow, theme engine, pages, widgets, dialogs, SVG assets
+    ├── gui/                        # MainWindow, SVG icon library, design tokens, animated pages, skeletons/spinners/bars, dialogs
     └── utils/                      # %LOCALAPPDATA%\Cinora paths, Windows KnownFolder & Startup helpers, hashing, logging
 ```
 
@@ -70,10 +75,19 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMEN
 
 ## Getting Started
 
-### Option 1: Download Standalone Executable
-Download `Cinora.exe` from the [GitHub Releases](https://github.com/Cptmaverick-22/cinora/releases) page and run it directly—no Python installation required.
+### Option 1: Install as a Windows App (Recommended)
+Download **`Cinora-Setup-v2.0.0.exe`** from the [GitHub Releases](https://github.com/Cptmaverick-22/cinora/releases) page and run it:
+- Installs per-user by default (no admin UAC prompt required) or optionally for all users
+- Adds Start Menu shortcut and optional Desktop icon
+- Fast native startup (no temp-folder extraction on every launch)
+- Safe uninstaller preserves your `%LOCALAPPDATA%\Cinora` history by default
 
-### Option 2: Run from Source
+### Option 2: Portable Executable
+Download standalone **`Cinora.exe`** from the same [GitHub Releases](https://github.com/Cptmaverick-22/cinora/releases) page and run it directly—no installation or Python required.
+
+Verify integrity against `SHA256SUMS.txt` attached to every release.
+
+### Option 3: Run from Source
 ```powershell
 git clone https://github.com/Cptmaverick-22/cinora.git
 cd cinora
@@ -91,14 +105,22 @@ python scripts/dry_run.py C:\path\to\test-folder
 
 ---
 
-## Testing & Building `.exe`
+## Testing & Building Release Assets
 
 ```powershell
 # Run the full automated test suite (uses temporary directories only)
 pytest -v
 
-# Build standalone dist\Cinora.exe
+# Build fast onedir bundle (dist\Cinora\Cinora.exe) and smoke-test
 pyinstaller --noconfirm cinora.spec
+dist\Cinora\Cinora.exe --smoke-test
+
+# Build portable single-file executable (dist\Cinora.exe)
+$env:CINORA_ONEFILE = "1"
+pyinstaller --noconfirm cinora.spec
+
+# Build everything + Inno Setup installer (requires Inno Setup 6: winget install JRSoftware.InnoSetup)
+powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -IncludePortable
 ```
 
 ---

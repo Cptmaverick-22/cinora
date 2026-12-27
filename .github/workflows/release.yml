@@ -24,6 +24,18 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
+      - name: Read version from pyproject.toml
+        id: meta
+        shell: pwsh
+        run: |
+          $raw = Get-Content -Path "pyproject.toml" -Raw
+          if ($raw -notmatch 'version\s*=\s*"([^"]+)"') {
+            throw "Could not read version from pyproject.toml"
+          }
+          $ver = $Matches[1]
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Cinora version: $ver"
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -34,26 +46,116 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: pytest -v
 
-      - name: Build standalone Cinora.exe
+      - name: Build optimized PyInstaller onedir bundle
+        env:
+          CINORA_ONEFILE: "0"
         run: pyinstaller --noconfirm cinora.spec
 
-      - name: Verify executable artifact exists
+      - name: Smoke-test frozen onedir executable
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $vOut = Join-Path $env:RUNNER_TEMP "cinora_ver.txt"
+          $vErr = Join-Path $env:RUNNER_TEMP "cinora_ver_err.txt"
+          $p = Start-Process -FilePath "dist\Cinora\Cinora.exe" -ArgumentList "--version" -Wait -PassThru -NoNewWindow -RedirectStandardOutput $vOut -RedirectStandardError $vErr
+          if ($p.ExitCode -ne 0) {
+            Get-Content $vErr -ErrorAction SilentlyContinue
+            throw "Cinora.exe --version failed (exit $($p.ExitCode))."
+          }
+          $out = (Get-Content $vOut -Raw).Trim()
+          Write-Host "Version output: $out"
+          if ($out -notmatch [regex]::Escape($ver)) {
+            throw "Expected version '$ver' in '$out'."
+          }
+          $sOut = Join-Path $env:RUNNER_TEMP "cinora_smoke.txt"
+          $sErr = Join-Path $env:RUNNER_TEMP "cinora_smoke_err.txt"
+          $p2 = Start-Process -FilePath "dist\Cinora\Cinora.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow -RedirectStandardOutput $sOut -RedirectStandardError $sErr
+          if ($p2.ExitCode -ne 0) {
+            Get-Content $sErr -ErrorAction SilentlyContinue
+            throw "Cinora.exe --smoke-test failed (exit $($p2.ExitCode))."
+          }
+          Get-Content $sOut
+
+      - name: Build portable single-file Cinora.exe
+        env:
+          CINORA_ONEFILE: "1"
+        run: pyinstaller --noconfirm cinora.spec
+
+      - name: Smoke-test portable Cinora.exe
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $pOut = Join-Path $env:RUNNER_TEMP "cinora_portable.txt"
+          $pErr = Join-Path $env:RUNNER_TEMP "cinora_portable_err.txt"
+          $p = Start-Process -FilePath "dist\Cinora.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow -RedirectStandardOutput $pOut -RedirectStandardError $pErr
+          if ($p.ExitCode -ne 0) {
+            Get-Content $pErr -ErrorAction SilentlyContinue
+            throw "Portable Cinora.exe --smoke-test failed (exit $($p.ExitCode))."
+          }
+          Get-Content $pOut
+
+      - name: Ensure Inno Setup 6 is installed
         shell: pwsh
         run: |
-          if (-not (Test-Path "dist/Cinora.exe")) {
-            throw "Expected dist/Cinora.exe to be produced by PyInstaller."
+          $candidates = @(
+            (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path $_) }
+          $iscc = $candidates | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           }
-          Get-Item "dist/Cinora.exe" | Select-Object Name, Length
+          if (-not (Test-Path $iscc)) {
+            throw "Could not locate Inno Setup ISCC.exe."
+          }
+          "iscc=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Using ISCC: $iscc"
 
-      - name: Upload Cinora.exe build artifact
+      - name: Build Windows installer (Cinora-Setup.exe)
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          New-Item -ItemType Directory -Path "dist\installer" -Force | Out-Null
+          & "$env:iscc" "/DMyAppVersion=$ver" "installer\cinora.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed." }
+
+      - name: Verify artifacts and generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $setup = "dist\installer\Cinora-Setup-v$ver.exe"
+          $portable = "dist\Cinora.exe"
+          if (-not (Test-Path $setup)) { throw "Missing $setup" }
+          if (-not (Test-Path $portable)) { throw "Missing $portable" }
+          $files = @(Get-Item $setup; Get-Item $portable)
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($f.Name)"
+          }
+          $lines | Set-Content -Path "dist\installer\SHA256SUMS.txt" -Encoding ASCII
+          $files | Select-Object Name, Length | Format-Table -AutoSize
+          Get-Content "dist\installer\SHA256SUMS.txt"
+
+      - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Cinora-windows-x64
-          path: dist/Cinora.exe
+          name: Cinora-windows-x64-v${{ steps.meta.outputs.version }}
+          path: |
+            dist/installer/Cinora-Setup-v${{ steps.meta.outputs.version }}.exe
+            dist/Cinora.exe
+            dist/installer/SHA256SUMS.txt
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Cinora.exe
+          files: |
+            dist/installer/Cinora-Setup-v${{ steps.meta.outputs.version }}.exe
+            dist/Cinora.exe
+            dist/installer/SHA256SUMS.txt
           generate_release_notes: true

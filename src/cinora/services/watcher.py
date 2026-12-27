@@ -71,6 +71,7 @@ class FolderWatcher:
         on_error: Callable[[str], None] | None = None,
     ) -> None:
         self._root = Path(root)
+        self._root_resolved = self._safe_resolve(self._root)
         self._db_path = Path(db_path)
         self._classifier = classifier
         self._verify_hash = verify_hash
@@ -84,22 +85,29 @@ class FolderWatcher:
         self._observer: Observer | None = None
         self._poll_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
-        self._paused = False
-        self._running = False
+        self._paused_event = threading.Event()
+        self._running_event = threading.Event()
+
+    @staticmethod
+    def _safe_resolve(path: Path) -> Path:
+        try:
+            return path.resolve()
+        except OSError:
+            return path
 
     @property
     def is_running(self) -> bool:
-        return self._running
+        return self._running_event.is_set()
 
     @property
     def is_paused(self) -> bool:
-        return self._paused
+        return self._paused_event.is_set()
 
     @property
     def status_label(self) -> str:
-        if not self._running:
+        if not self.is_running:
             return "Off"
-        return "Paused" if self._paused else "Active"
+        return "Paused" if self.is_paused else "Active"
 
     def update_settings(
         self,
@@ -109,13 +117,14 @@ class FolderWatcher:
         verify_hash: bool | None = None,
         stability_checks: int | None = None,
     ) -> None:
-        was_running = self._running
+        was_running = self.is_running
         root_changed = root is not None and Path(root) != self._root
         if root_changed and was_running:
             self.stop()
         with self._lock:
             if root is not None:
                 self._root = Path(root)
+                self._root_resolved = self._safe_resolve(self._root)
                 self._candidates.clear()
             if classifier is not None:
                 self._classifier = classifier
@@ -127,17 +136,17 @@ class FolderWatcher:
             self.start()
 
     def start(self) -> None:
-        if self._running:
+        if self.is_running:
             return
         if not self._root.is_dir():
             raise OSError(f"Cannot watch folder that does not exist: {self._root}")
         self._stop_event.clear()
-        self._paused = False
+        self._paused_event.clear()
         observer = Observer()
         observer.schedule(_TopLevelEventHandler(self), str(self._root), recursive=False)
         observer.start()
         self._observer = observer
-        self._running = True
+        self._running_event.set()
         thread = threading.Thread(
             target=self._poll_loop,
             name="cinora-folder-watcher",
@@ -147,9 +156,9 @@ class FolderWatcher:
         thread.start()
 
     def stop(self) -> None:
-        if not self._running:
+        if not self.is_running:
             return
-        self._running = False
+        self._running_event.clear()
         self._stop_event.set()
         if self._observer is not None:
             self._observer.stop()
@@ -162,17 +171,20 @@ class FolderWatcher:
             self._candidates.clear()
 
     def pause(self) -> None:
-        self._paused = True
+        self._paused_event.set()
 
     def resume(self) -> None:
-        self._paused = False
+        self._paused_event.clear()
 
     def notify_path(self, path: Path) -> None:
         """Register or reset stability tracking for a newly touched top-level path."""
         try:
-            if path.parent.resolve() != self._root.resolve():
-                return
+            parent_resolved = path.parent.resolve()
         except OSError:
+            return
+        with self._lock:
+            root_resolved = self._root_resolved
+        if parent_resolved != root_resolved:
             return
         if is_temporary_download(path.name) or is_ignored_name(path.name):
             return
@@ -183,30 +195,37 @@ class FolderWatcher:
         if not is_regular_file(st) or is_hidden_or_system(st):
             return
         with self._lock:
+            existing = self._candidates.get(path)
+            if existing is not None and (existing.size, existing.mtime_ns) == (st.st_size, st.st_mtime_ns):
+                return
             self._candidates[path] = _Candidate(st.st_size, st.st_mtime_ns, stable_ticks=0)
 
     def _poll_loop(self) -> None:
         while not self._stop_event.wait(self._stability_interval):
-            if self._paused:
+            if self.is_paused:
                 continue
             try:
                 self.poll_once()
             except Exception as exc:  # noqa: BLE001 - watcher must never silently die
                 log.exception("Automatic monitoring cycle failed")
                 if self._on_error is not None:
-                    self._on_error(str(exc))
+                    try:
+                        self._on_error(str(exc))
+                    except Exception:  # noqa: BLE001
+                        log.debug("Monitor error callback failed during shutdown")
 
     def poll_once(self) -> list[MoveResult]:
         """Evaluate tracked candidates once and move any that are stable."""
         ready: list[tuple[Path, int]] = []
         with self._lock:
             root = self._root
+            root_resolved = self._root_resolved
             classifier = self._classifier
             verify_hash = self._verify_hash
             checks_needed = self._stability_checks
             for path in list(self._candidates):
                 try:
-                    if path.parent.resolve() != root.resolve():
+                    if path.parent.resolve() != root_resolved:
                         del self._candidates[path]
                         continue
                     st = path.lstat()

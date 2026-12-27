@@ -44,18 +44,31 @@ def _matching_files(directory: Path, name: str, size: int) -> list[Path]:
     found = []
     for candidate in islice((directory / n for n in candidate_names(name)), _MAX_CANDIDATES):
         try:
-            if is_regular_file(candidate.lstat()) and candidate.stat().st_size == size:
+            st = candidate.lstat()
+            if is_regular_file(st) and st.st_size == size:
                 found.append(candidate)
         except OSError:
             continue
     return found
 
 
-def _recover_pending(m: Movement, repo: MovementRepository, report: RecoveryReport) -> None:
+def _recover_pending(
+    m: Movement,
+    repo: MovementRepository,
+    report: RecoveryReport,
+    scanned_partial_dirs: set[Path],
+) -> None:
     source, planned = Path(m.original_path), Path(m.destination_path)
-    if planned.parent.is_dir():
-        report.leftover_partials += [p for p in planned.parent.iterdir()
-                                     if p.name.startswith(PARTIAL_PREFIX)]
+    parent = planned.parent
+    if parent not in scanned_partial_dirs:
+        scanned_partial_dirs.add(parent)
+        try:
+            with os.scandir(parent) as entries:
+                report.leftover_partials.extend(
+                    Path(e.path) for e in entries if e.name.startswith(PARTIAL_PREFIX)
+                )
+        except OSError:
+            pass
     if os.path.lexists(source):
         message = "Interrupted before completion; the original file is still in place."
         extra = _matching_files(planned.parent, m.original_name, m.file_size)
@@ -107,8 +120,9 @@ def recover_incomplete(conn: sqlite3.Connection) -> RecoveryReport:
     """Resolve PENDING / UNDO_PENDING movements and mark RUNNING sessions INTERRUPTED."""
     report = RecoveryReport()
     movements, operations = MovementRepository(conn), OperationRepository(conn)
+    scanned_partial_dirs: set[Path] = set()
     for m in movements.list_by_status(MovementStatus.PENDING):
-        _recover_pending(m, movements, report)
+        _recover_pending(m, movements, report, scanned_partial_dirs)
     for m in movements.list_by_status(MovementStatus.UNDO_PENDING):
         _recover_undo_pending(m, movements, report)
     for op in operations.list_by_status(OperationStatus.RUNNING):

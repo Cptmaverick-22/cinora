@@ -37,8 +37,12 @@ def connect(path: Path | str) -> sqlite3.Connection:
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("PRAGMA journal_mode=WAL").fetchone()
+        mode_row = conn.execute("PRAGMA journal_mode").fetchone()
+        if mode_row is None or str(mode_row[0]).lower() != "wal":
+            conn.execute("PRAGMA journal_mode=WAL").fetchone()
         conn.execute("PRAGMA synchronous=FULL")
+        conn.execute("PRAGMA temp_store=MEMORY")
+        conn.execute("PRAGMA cache_size=-4000")
     except sqlite3.Error:
         conn.close()
         raise
@@ -72,7 +76,10 @@ def backup_database(conn: sqlite3.Connection, backups_dir: Path, keep: int = 5) 
     finally:
         dest.close()
     for old in sorted(backups_dir.glob(f"{BACKUP_PREFIX}*.db"))[:-keep]:
-        old.unlink()
+        try:
+            old.unlink()
+        except OSError:
+            log.warning("Could not prune old backup %s", old, exc_info=True)
     return target
 
 

@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from cinora.core.classifier import Classifier
 from cinora.core.file_scanner import scan_directory
-from cinora.core.validator import is_link_or_reparse, is_regular_file
+from cinora.core.validator import PARTIAL_PREFIX, is_link_or_reparse, is_regular_file
 
 log = logging.getLogger(__name__)
 
@@ -60,10 +61,16 @@ def compute_stats(root: Path | str, classifier: Classifier, *,
             break
         folder = root / name
         try:
-            if not folder.is_dir() or is_link_or_reparse(folder.lstat()):
-                continue
+            folder_st = folder.lstat()
+        except OSError:
+            continue
+        if not stat.S_ISDIR(folder_st.st_mode) or is_link_or_reparse(folder_st):
+            continue
+        try:
             with os.scandir(folder) as entries:
                 for entry in entries:
+                    if entry.name.startswith(PARTIAL_PREFIX):
+                        continue
                     try:
                         st = entry.stat(follow_symlinks=False)
                     except OSError:

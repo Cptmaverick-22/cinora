@@ -160,8 +160,14 @@ def test_cross_volume_copy_success_and_conflict(tmp_path, monkeypatch):
 def test_cross_volume_hash_mismatch_preserves_source(tmp_path, monkeypatch):
     force_cross_volume(monkeypatch)
     src = make_file(tmp_path / "a.txt", b"original")
-    calls = iter(["hash-A", "hash-B"])
-    monkeypatch.setattr(fo, "sha256_file", lambda p: next(calls))
+    real_copy_hash = fo._copy_and_sha256
+
+    def copy_with_digest(s, d, *a, **k):
+        real_copy_hash(s, d, *a, **k)
+        return "hash-A"
+
+    monkeypatch.setattr(fo, "_copy_and_sha256", copy_with_digest)
+    monkeypatch.setattr(fo, "sha256_file", lambda _p: "hash-B")
     res = move_file(src, tmp_path / "D")
     assert res.status is MoveStatus.FAILED and "checksum" in res.error
     assert src.read_bytes() == b"original"
@@ -172,11 +178,11 @@ def test_cross_volume_size_mismatch_preserves_source(tmp_path, monkeypatch):
     force_cross_volume(monkeypatch)
     src = make_file(tmp_path / "a.txt", b"original")
 
-    def short_copy(s, d, **k):
+    def short_copy(s, d, *a, **k):
         make_file(d, b"orig")  # truncated copy
-        return d
+        return "fake-digest"
 
-    monkeypatch.setattr(fo.shutil, "copy2", short_copy)
+    monkeypatch.setattr(fo, "_copy_and_sha256", short_copy)
     res = move_file(src, tmp_path / "D")
     assert res.status is MoveStatus.FAILED and src.read_bytes() == b"original"
     assert list((tmp_path / "D").iterdir()) == []
@@ -186,11 +192,11 @@ def test_cross_volume_copy_interrupted_cleans_partial(tmp_path, monkeypatch):
     force_cross_volume(monkeypatch)
     src = make_file(tmp_path / "a.txt", b"original")
 
-    def broken_copy(s, d, **k):
+    def broken_copy(s, d, *a, **k):
         make_file(d, b"ori")
         raise OSError(errno.EIO, "disk error")
 
-    monkeypatch.setattr(fo.shutil, "copy2", broken_copy)
+    monkeypatch.setattr(fo, "_copy_and_sha256", broken_copy)
     res = move_file(src, tmp_path / "D")
     assert res.status is MoveStatus.FAILED and src.exists()
     assert list((tmp_path / "D").iterdir()) == []
@@ -215,12 +221,13 @@ def test_cross_volume_source_delete_failure_rolls_back_copy(tmp_path, monkeypatc
 def test_cross_volume_source_modified_during_copy_rejected(tmp_path, monkeypatch):
     force_cross_volume(monkeypatch)
     src = make_file(tmp_path / "a.txt", b"original")
-    real_copy = fo.shutil.copy2
+    real_copy = fo._copy_and_sha256
 
-    def copy_then_modify(s, d, **k):
-        real_copy(s, d)
+    def copy_then_modify(s, d, *a, **k):
+        digest = real_copy(s, d, *a, **k)
         src.write_bytes(b"original but longer now")
+        return digest
 
-    monkeypatch.setattr(fo.shutil, "copy2", copy_then_modify)
+    monkeypatch.setattr(fo, "_copy_and_sha256", copy_then_modify)
     res = move_file(src, tmp_path / "D")
     assert res.status is MoveStatus.FAILED and src.exists()

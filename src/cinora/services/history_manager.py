@@ -74,9 +74,10 @@ class HistoryManager:
         return status
 
     def list_sessions(self, limit: int = 50, offset: int = 0) -> list[SessionSummary]:
-        """Newest first, with movement counts per status."""
-        return [SessionSummary(op, self.movements.counts_for_operation(op.id))
-                for op in self.operations.list_recent(limit, offset)]
+        """Newest first, with movement counts per status (single batched query)."""
+        ops = self.operations.list_recent(limit, offset)
+        counts_map = self.movements.counts_for_operations([op.id for op in ops])
+        return [SessionSummary(op, counts_map.get(op.id, {})) for op in ops]
 
     def session_movements(self, operation_id: int) -> list[Movement]:
         return self.movements.list_for_operation(operation_id)
