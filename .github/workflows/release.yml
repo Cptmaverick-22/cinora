@@ -1,30 +1,32 @@
-name: CI & Release
+name: Release
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
+    inputs:
+      upload_artifact:
+        description: "Upload Cinora-Setup.exe as a 1-day Actions artifact"
+        type: boolean
+        default: true
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
-  test-and-build:
+  release:
     runs-on: windows-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: "pip"
-
-      - name: Read version from pyproject.toml
+      - name: Read and validate version
         id: meta
         shell: pwsh
         run: |
@@ -33,13 +35,24 @@ jobs:
             throw "Could not read version from pyproject.toml"
           }
           $ver = $Matches[1]
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
+            $tagVer = "${{ github.ref_name }}".TrimStart("v")
+            if ($tagVer -ne $ver) {
+              throw "Tag version '$tagVer' does not match pyproject.toml version '$ver'."
+            }
+          }
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "Cinora version: $ver"
+          Write-Host "Release version verified: $ver"
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install build and test dependencies
+        run: pip install -r requirements-dev.txt
 
       - name: Run automated test suite
         env:
@@ -78,25 +91,6 @@ jobs:
           }
           Get-Content $sOut
 
-      - name: Build portable single-file Cinora.exe
-        env:
-          CINORA_ONEFILE: "1"
-        run: pyinstaller --noconfirm cinora.spec
-
-      - name: Smoke-test portable Cinora.exe
-        shell: pwsh
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: |
-          $pOut = Join-Path $env:RUNNER_TEMP "cinora_portable.txt"
-          $pErr = Join-Path $env:RUNNER_TEMP "cinora_portable_err.txt"
-          $p = Start-Process -FilePath "dist\Cinora.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow -RedirectStandardOutput $pOut -RedirectStandardError $pErr
-          if ($p.ExitCode -ne 0) {
-            Get-Content $pErr -ErrorAction SilentlyContinue
-            throw "Portable Cinora.exe --smoke-test failed (exit $($p.ExitCode))."
-          }
-          Get-Content $pOut
-
       - name: Ensure Inno Setup 6 is installed
         shell: pwsh
         run: |
@@ -124,38 +118,54 @@ jobs:
           & "$env:iscc" "/DMyAppVersion=$ver" "installer\cinora.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed." }
 
-      - name: Verify artifacts and generate SHA256SUMS.txt
+      - name: Verify installer and extract release notes
+        id: notes
         shell: pwsh
         run: |
           $ver = "${{ steps.meta.outputs.version }}"
           $setup = "dist\installer\Cinora-Setup-v$ver.exe"
-          $portable = "dist\Cinora.exe"
           if (-not (Test-Path $setup)) { throw "Missing $setup" }
-          if (-not (Test-Path $portable)) { throw "Missing $portable" }
-          $files = @(Get-Item $setup; Get-Item $portable)
-          $lines = foreach ($f in $files) {
-            $h = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$h  $($f.Name)"
-          }
-          $lines | Set-Content -Path "dist\installer\SHA256SUMS.txt" -Encoding ASCII
-          $files | Select-Object Name, Length | Format-Table -AutoSize
-          Get-Content "dist\installer\SHA256SUMS.txt"
+          $item = Get-Item $setup
+          $hash = (Get-FileHash -Path $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host ("Installer: {0} ({1:N2} MB)" -f $item.Name, ($item.Length / 1MB))
+          Write-Host "SHA-256:   $hash"
 
-      - name: Upload Windows release artifacts
+          $notesPath = Join-Path $env:RUNNER_TEMP "release_notes.md"
+          if (Test-Path "CHANGELOG.md") {
+            $changelog = Get-Content -Path "CHANGELOG.md" -Raw
+            $pattern = "(?s)## \[v$([regex]::Escape($ver))\][^\r\n]*\r?\n(.*?)(?=\r?\n## \[|\z)"
+            if ($changelog -match $pattern) {
+              $section = ($Matches[1].Trim() -replace '(\r?\n---\s*)+$', '').Trim()
+              $footer = "`n`n---`n**Installer:** ``$($item.Name)`` ($([math]::Round($item.Length / 1MB, 2)) MB)  `n**SHA-256:** ``$hash``"
+              ($section + $footer) | Set-Content -Path $notesPath -Encoding UTF8
+              "has_notes=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+              "notes_path=$notesPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            }
+          }
+
+      - name: Upload setup.exe artifact (manual runs only, 1-day retention)
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Cinora-windows-x64-v${{ steps.meta.outputs.version }}
-          path: |
-            dist/installer/Cinora-Setup-v${{ steps.meta.outputs.version }}.exe
-            dist/Cinora.exe
-            dist/installer/SHA256SUMS.txt
+          name: Cinora-Setup-v${{ steps.meta.outputs.version }}
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          path: dist/installer/Cinora-Setup-v${{ steps.meta.outputs.version }}.exe
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release (setup.exe only)
+        if: startsWith(github.ref, 'refs/tags/v') && steps.notes.outputs.has_notes == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            dist/installer/Cinora-Setup-v${{ steps.meta.outputs.version }}.exe
-            dist/Cinora.exe
-            dist/installer/SHA256SUMS.txt
+          name: Cinora v${{ steps.meta.outputs.version }}
+          body_path: ${{ steps.notes.outputs.notes_path }}
+          files: dist/installer/Cinora-Setup-v${{ steps.meta.outputs.version }}.exe
+
+      - name: Publish GitHub Release (auto-generated notes fallback)
+        if: startsWith(github.ref, 'refs/tags/v') && steps.notes.outputs.has_notes != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Cinora v${{ steps.meta.outputs.version }}
+          files: dist/installer/Cinora-Setup-v${{ steps.meta.outputs.version }}.exe
           generate_release_notes: true

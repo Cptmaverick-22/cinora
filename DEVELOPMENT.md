@@ -49,7 +49,10 @@ cinora/
 ├── scripts/
 │   ├── build_release.ps1           End-to-end build, smoke test, installer & SHA256SUMS
 │   └── dry_run.py                  Safe CLI preview tool (moves nothing)
-├── .github/workflows/release.yml   CI, smoke test, Inno Setup installer & GitHub Release
+├── .github/workflows/
+│   ├── ci.yml                      Fast test-only CI (no installer builds, 0 MB artifacts)
+│   └── release.yml                 Tag-only installer build & GitHub Release (setup.exe only)
+├── CHANGELOG.md                    Versioned release notes read by release.yml
 ├── resources/                      App icon (cinora.svg, cinora.png, cinora.ico)
 ├── docs/                           ARCHITECTURE.md, SAFETY.md
 ├── tests/                          Automated unit, service, worker, optimization & GUI tests
@@ -113,11 +116,13 @@ pytest -v
 python main.py
 ```
 
-Build release assets locally (requires Inno Setup 6 for `setup.exe`):
+Build the official Windows installer locally (requires Inno Setup 6):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -IncludePortable
+powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1
 ```
+
+Official GitHub Releases publish **only `Cinora-Setup-v<version>.exe`** (no direct standalone `Cinora.exe`). The `release.yml` workflow verifies the tag matches `pyproject.toml`, prints the installer's SHA-256 checksum inside the release notes (from `CHANGELOG.md`), skips redundant `upload-artifact` storage on tag pushes (**0 MB** Actions quota), and caps manual `workflow_dispatch` artifacts at **`retention-days: 1`**. Routine commits and PRs run the lightweight test-only `ci.yml` workflow with `paths-ignore`, `concurrency` cancellation, and `timeout-minutes: 10`.
 
 Safe preview of any test folder (never moves files):
 

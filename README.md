@@ -54,7 +54,10 @@ cinora/
 ├── installer/
 │   ├── cinora.iss                  # Inno Setup 6 Windows installer wizard (setup.exe)
 │   └── version_info.txt            # Windows PE version resource metadata
-├── .github/workflows/release.yml   # Windows CI, smoke test, installer & release pipeline
+├── .github/workflows/
+│   ├── ci.yml                      # Fast test-only CI (paths-ignore, concurrency, 0 MB artifacts)
+│   └── release.yml                 # Tag-only Windows installer build & GitHub Release pipeline
+├── CHANGELOG.md                    # Curated release notes read automatically by release.yml
 ├── resources/                      # Application icons (SVG, PNG, ICO)
 ├── scripts/
 │   ├── build_release.ps1           # Repeatable local build + installer + SHA256SUMS script
@@ -81,13 +84,9 @@ Download **`Cinora-Setup-v2.0.0.exe`** from the [GitHub Releases](https://github
 - Adds Start Menu shortcut and optional Desktop icon
 - Fast native startup (no temp-folder extraction on every launch)
 - Safe uninstaller preserves your `%LOCALAPPDATA%\Cinora` history by default
+- Release checksum (SHA-256) is listed directly inside the GitHub Release notes
 
-### Option 2: Portable Executable
-Download standalone **`Cinora.exe`** from the same [GitHub Releases](https://github.com/Cptmaverick-22/cinora/releases) page and run it directly—no installation or Python required.
-
-Verify integrity against `SHA256SUMS.txt` attached to every release.
-
-### Option 3: Run from Source
+### Option 2: Run from Source
 ```powershell
 git clone https://github.com/Cptmaverick-22/cinora.git
 cd cinora
@@ -115,12 +114,8 @@ pytest -v
 pyinstaller --noconfirm cinora.spec
 dist\Cinora\Cinora.exe --smoke-test
 
-# Build portable single-file executable (dist\Cinora.exe)
-$env:CINORA_ONEFILE = "1"
-pyinstaller --noconfirm cinora.spec
-
-# Build everything + Inno Setup installer (requires Inno Setup 6: winget install JRSoftware.InnoSetup)
-powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -IncludePortable
+# Build the Windows installer (requires Inno Setup 6: winget install JRSoftware.InnoSetup)
+powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1
 ```
 
 ---

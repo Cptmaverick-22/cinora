@@ -30,9 +30,11 @@ Layers: `gui` -> `workers` -> `services` -> `core` (+ `database` / `utils`). The
 | `app.py` | `--version` / `--smoke-test` CLI modes, Windows `AppUserModelID`, single-instance named mutex, DB startup/recovery, exit backup. |
 | `utils/*` | `%LOCALAPPDATA%\Cinora` layout, Windows Downloads KnownFolder & Startup Run key helpers, chunked SHA-256, formatting, rotating logging. |
 
-## Packaging & Installer
-- `cinora.spec` excludes unused Qt modules/stdlib packages and defaults to **`onedir`** (`dist/Cinora/Cinora.exe`) for instant launch and clean Inno Setup bundling; `CINORA_ONEFILE=1` produces portable `dist/Cinora.exe`.
+## Packaging, Installer & CI/CD
+- `cinora.spec` excludes unused Qt modules/stdlib packages and defaults to **`onedir`** (`dist/Cinora/Cinora.exe`) for instant launch and clean Inno Setup bundling.
 - `installer/cinora.iss` builds `dist/installer/Cinora-Setup-v<version>.exe` (per-user by default, `lzma2/ultra64`, `AppMutex` matching `app.py`, Start Menu + optional Desktop shortcut, clean uninstall preserving user data by default).
+- `.github/workflows/ci.yml` runs fast `pytest` on pushes/PRs to `main` (`paths-ignore`, `concurrency`, `timeout-minutes: 10`, zero artifacts).
+- `.github/workflows/release.yml` runs only on `v*` tags (and manual `workflow_dispatch` with `retention-days: 1`), verifies tag == `pyproject.toml`, publishes **only `Cinora-Setup-v<version>.exe`** to GitHub Releases with curated notes from `CHANGELOG.md` and SHA-256 checksum (0 MB Actions artifact quota on releases).
 
 ## Threading Rule
 `AppContext.conn` is strictly owned by the GUI thread. Background workers open a dedicated connection via `connect(db_path)` and close it in a `finally` block before returning.
