@@ -1,12 +1,12 @@
-"""Rich unclipped EmptyState widget.
+"""Rich unclipped EmptyState widget with exact QFontMetrics wrap height calculation.
 
-Uses explicit top/bottom stretches, word-wrap, generous vertical margins, and
-safe minimum heights so wrapped descriptions and titles never clip on
-Organiser, Duplicates, History, or Settings > Custom Rules.
+Eliminates vertical text clipping on Duplicates, Organiser, History, and
+Settings > Custom Rules at every Windows DPI scaling level (100%–200%).
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
@@ -17,6 +17,9 @@ from PySide6.QtWidgets import (
 
 from ..icons import render_pixmap
 from ..theme import ThemePalette, get_palette
+
+_DESC_MAX_W = 500
+_FOOTNOTE_MAX_W = 540
 
 
 class EmptyState(QWidget):
@@ -37,7 +40,7 @@ class EmptyState(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.MinimumExpanding)
 
         pad_v = 28 if compact else 48
-        self.setMinimumHeight(190 if compact else 260)
+        self.setMinimumHeight(200 if compact else 280)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, pad_v, 24, pad_v)
@@ -53,33 +56,31 @@ class EmptyState(QWidget):
         self._title = QLabel(title)
         self._title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._title.setWordWrap(False)
-        self._title.setMinimumHeight(24)
+        self._title.setMinimumHeight(26)
         self._title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         root.addWidget(self._title, 0, Qt.AlignmentFlag.AlignHCenter)
-        root.addSpacing(6)
+        root.addSpacing(8)
 
         self._desc = QLabel(description)
         self._desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._desc.setWordWrap(True)
-        self._desc.setMaximumWidth(460)
-        self._desc.setMinimumHeight(38)
-        self._desc.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self._desc.setMaximumWidth(_DESC_MAX_W)
+        self._desc.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         root.addWidget(self._desc, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self._footnote: QLabel | None = None
         if footnote:
-            root.addSpacing(10)
+            root.addSpacing(12)
             self._footnote = QLabel(footnote)
             self._footnote.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self._footnote.setWordWrap(True)
-            self._footnote.setMaximumWidth(460)
-            self._footnote.setMinimumHeight(20)
-            self._footnote.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+            self._footnote.setMaximumWidth(_FOOTNOTE_MAX_W)
+            self._footnote.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             root.addWidget(self._footnote, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.action_button: QPushButton | None = None
         if action_label:
-            root.addSpacing(16)
+            root.addSpacing(18)
             self.action_button = QPushButton(action_label)
             self.action_button.setObjectName("PrimaryButton")
             self.action_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -88,11 +89,42 @@ class EmptyState(QWidget):
         root.addStretch(1)
         self.apply_palette(self._palette)
 
+    def _wrapped_height(self, label: QLabel, max_w: int, pad: int = 12) -> int:
+        avail_w = max(240, min(max_w, self.width() - 64 if self.width() > 300 else max_w))
+        fm = QFontMetrics(label.font())
+        rect = fm.boundingRect(QRect(0, 0, avail_w, 4000), Qt.TextFlag.TextWordWrap, label.text())
+        return max(fm.lineSpacing() + pad, rect.height() + pad)
+
+    def _sync_wrapped_heights(self) -> None:
+        self._title.ensurePolished()
+        t_fm = QFontMetrics(self._title.font())
+        self._title.setFixedHeight(max(26, t_fm.height() + 6))
+
+        self._desc.ensurePolished()
+        avail_desc = max(240, min(_DESC_MAX_W, self.width() - 64 if self.width() > 300 else _DESC_MAX_W))
+        self._desc.setFixedWidth(avail_desc)
+        self._desc.setFixedHeight(self._wrapped_height(self._desc, _DESC_MAX_W, pad=14))
+
+        if self._footnote is not None:
+            self._footnote.ensurePolished()
+            avail_foot = max(240, min(_FOOTNOTE_MAX_W, self.width() - 64 if self.width() > 300 else _FOOTNOTE_MAX_W))
+            self._footnote.setFixedWidth(avail_foot)
+            self._footnote.setFixedHeight(self._wrapped_height(self._footnote, _FOOTNOTE_MAX_W, pad=12))
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._sync_wrapped_heights()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._sync_wrapped_heights()
+
     def set_content(self, title: str, description: str, footnote: str | None = None) -> None:
         self._title.setText(title)
         self._desc.setText(description)
         if footnote is not None and self._footnote is not None:
             self._footnote.setText(footnote)
+        self._sync_wrapped_heights()
 
     def apply_palette(self, p: ThemePalette) -> None:
         self._palette = p
@@ -110,3 +142,4 @@ class EmptyState(QWidget):
             self._footnote.setStyleSheet(
                 f"font-size: 12px; color: {p.success}; font-weight: 500;"
             )
+        self._sync_wrapped_heights()

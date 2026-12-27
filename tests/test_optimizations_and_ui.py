@@ -156,9 +156,27 @@ def test_v21_widgets_lifecycle(qt_app):
     card = Card()
     card.apply_palette(get_palette("dark"))
 
-    empty = EmptyState("scan", "Ready", "A long description that wraps cleanly.", footnote="Safe")
+    empty = EmptyState(
+        "scan",
+        "Find duplicate files safely",
+        "Cinora groups files by exact byte size, pre-filters large files with head/tail hashing, and confirms matches using full SHA-256 checksums.",
+        footnote="Review copies in Explorer at your own pace",
+    )
+    empty.resize(900, 500)
     empty.apply_palette(get_palette("light"))
     assert empty.minimumHeight() >= 250
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QFontMetrics
+    desc_fm = QFontMetrics(empty._desc.font())
+    needed_desc = desc_fm.boundingRect(
+        QRect(0, 0, empty._desc.width(), 4000), Qt.TextFlag.TextWordWrap, empty._desc.text()
+    ).height()
+    assert empty._desc.height() >= needed_desc
+    foot_fm = QFontMetrics(empty._footnote.font())
+    needed_foot = foot_fm.boundingRect(
+        QRect(0, 0, empty._footnote.width(), 4000), Qt.TextFlag.TextWordWrap, empty._footnote.text()
+    ).height()
+    assert empty._footnote.height() >= needed_foot
 
     stack = AnimatedStackedWidget()
     stack.addWidget(QLabel("One"))

@@ -214,6 +214,10 @@ def build_stylesheet(p: ThemePalette | str, assets_dir: str = "") -> str:
     chevron_name = "chevron_down_dark.svg" if palette.is_dark else "chevron_down.svg"
     chevron = f"{base_assets}/{chevron_name}".replace("\\", "/")
     check = f"{base_assets}/check.svg".replace("\\", "/")
+    seg_track = "#0C1220" if palette.is_dark else "#EEF2F7"
+    seg_checked_bg = "#22304D" if palette.is_dark else "#FFFFFF"
+    seg_checked_border = "#3B5280" if palette.is_dark else "#D8E0EB"
+    seg_checked_text = "#F8FAFC" if palette.is_dark else "#111827"
 
     return f"""
 /* ---------- Base ---------- */
@@ -371,20 +375,67 @@ QPushButton#IconButton:disabled {{
     color: {palette.border_strong};
 }}
 
+QPushButton#TableActionButton {{
+    background-color: {palette.surface};
+    color: {palette.text_primary};
+    border: 1px solid {palette.border_strong};
+    border-radius: 7px;
+    padding: 0px 12px;
+    min-height: 28px;
+    max-height: 28px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#TableActionButton:hover {{
+    background-color: {palette.surface_hover};
+    border-color: {palette.accent};
+    color: {palette.accent};
+}}
+QPushButton#TableActionButton:pressed {{
+    background-color: {palette.surface_selected};
+}}
+QPushButton#TableActionButton:disabled {{
+    color: {palette.text_muted};
+    border-color: {palette.border};
+    background-color: {palette.surface_subtle};
+}}
+
+QPushButton#SidebarThemeButton {{
+    background-color: rgba(255, 255, 255, 22);
+    color: #E2E8F0;
+    border: 1px solid rgba(255, 255, 255, 24);
+    border-radius: 9px;
+    padding: 0px 14px;
+    min-height: 36px;
+    max-height: 36px;
+    font-size: 12.5px;
+    font-weight: 500;
+    text-align: center;
+}}
+QPushButton#SidebarThemeButton:hover {{
+    background-color: rgba(255, 255, 255, 36);
+    border-color: rgba(147, 180, 251, 90);
+    color: #FFFFFF;
+}}
+QPushButton#SidebarThemeButton:pressed {{
+    background-color: rgba(255, 255, 255, 48);
+}}
+
 /* ---------- Segmented Filter / Theme Buttons ---------- */
 QFrame#SegmentGroup {{
-    background-color: {palette.surface_subtle};
+    background-color: {seg_track};
     border: 1px solid {palette.border};
     border-radius: 9px;
-    padding: 2px;
+    padding: 3px;
 }}
 
 QPushButton#SegmentButton {{
     background-color: transparent;
     color: {palette.text_muted};
-    border: none;
+    border: 1px solid transparent;
     border-radius: 6px;
-    padding: 5px 10px;
+    padding: 5px 14px;
+    min-height: 20px;
     font-size: 12px;
     font-weight: 500;
 }}
@@ -392,9 +443,9 @@ QPushButton#SegmentButton:hover {{
     color: {palette.text_primary};
 }}
 QPushButton#SegmentButton:checked {{
-    background-color: {palette.surface};
-    color: {palette.text_primary};
-    border: 1px solid {palette.border};
+    background-color: {seg_checked_bg};
+    color: {seg_checked_text};
+    border: 1px solid {seg_checked_border};
     font-weight: 600;
 }}
 

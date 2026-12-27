@@ -209,7 +209,7 @@ class HistoryPage(QWidget):
         self._table = QTableWidget(0, 5)
         self._table.setHorizontalHeaderLabels(["File", "Moved to", "Size", "Status", "Action"])
         self._table.verticalHeader().setVisible(False)
-        self._table.verticalHeader().setDefaultSectionSize(46)
+        self._table.verticalHeader().setDefaultSectionSize(48)
         self._table.setShowGrid(False)
         self._table.setWordWrap(False)
         self._table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
@@ -224,7 +224,7 @@ class HistoryPage(QWidget):
         hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
         self._table.setColumnWidth(3, 134)
         hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
-        self._table.setColumnWidth(4, 112)
+        self._table.setColumnWidth(4, 118)
 
         self._movements_empty = EmptyState(
             "folder",
@@ -265,7 +265,6 @@ class HistoryPage(QWidget):
         self._movements_empty.apply_palette(p)
         if self._sessions:
             self._render_sessions(preferred_id=self._selected_op_id)
-            self._populate_movements()
 
     def set_theme(self, mode: str) -> None:
         self.apply_palette(get_palette(mode))
@@ -368,6 +367,15 @@ class HistoryPage(QWidget):
         busy = self._runner.running
         self._table.setUpdatesEnabled(False)
         try:
+            for old_row in range(self._table.rowCount()):
+                for old_col in (3, 4):
+                    old_w = self._table.cellWidget(old_row, old_col)
+                    if old_w is not None:
+                        old_w.hide()
+                        self._table.removeCellWidget(old_row, old_col)
+                        old_w.setParent(None)
+                        old_w.deleteLater()
+            self._table.clearContents()
             self._table.setRowCount(len(self._movements))
             for row, movement in enumerate(self._movements):
                 name_item = QTableWidgetItem(movement.original_name)
@@ -402,31 +410,33 @@ class HistoryPage(QWidget):
                 sl = QHBoxLayout(st_holder)
                 sl.setContentsMargins(10, 0, 8, 0)
                 sl.addWidget(st_widget, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                self._table.setCellWidget(row, 3, st_holder)
                 self._table.setItem(row, 3, QTableWidgetItem(""))
+                self._table.setCellWidget(row, 3, st_holder)
 
                 if movement.status is MovementStatus.COMPLETED:
                     btn = QPushButton("  Undo")
-                    btn.setObjectName("SecondaryButton")
+                    btn.setObjectName("TableActionButton")
                     btn.setIcon(get_icon("undo", p.text_secondary, size=12))
                     btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                    btn.setStyleSheet("padding: 4px 10px; min-height: 20px; font-size: 12px;")
+                    btn.setMinimumWidth(82)
                     btn.setEnabled(not busy)
                     btn.clicked.connect(lambda _c=False, mid=movement.id: self._undo_one(mid))
                     holder = QWidget()
                     holder.setStyleSheet("background: transparent;")
                     hl = QHBoxLayout(holder)
-                    hl.setContentsMargins(6, 4, 10, 4)
+                    hl.setContentsMargins(6, 0, 10, 0)
                     hl.addWidget(btn, 0, Qt.AlignmentFlag.AlignCenter)
+                    self._table.setItem(row, 4, QTableWidgetItem(""))
                     self._table.setCellWidget(row, 4, holder)
                 else:
-                    self._table.removeCellWidget(row, 4)
                     dash = QTableWidgetItem("—")
                     dash.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                     dash.setForeground(QColor(p.text_muted))
                     self._table.setItem(row, 4, dash)
         finally:
             self._table.setUpdatesEnabled(True)
+            self._table.updateGeometries()
+            self._table.viewport().update()
 
     def _sync_undo_session_btn(self) -> None:
         has_undoable = any(m.status is MovementStatus.COMPLETED for m in self._movements)

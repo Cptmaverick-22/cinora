@@ -214,8 +214,9 @@ class Sidebar(QWidget):
         self._monitor_row.hide()
         root.addWidget(self._monitor_row)
 
-        # Theme button
-        self._theme_btn = QPushButton("  Theme  Light")
+        # Theme button (styled via QPushButton#SidebarThemeButton in theme.py)
+        self._theme_btn = QPushButton("  Theme · Light")
+        self._theme_btn.setObjectName("SidebarThemeButton")
         self._theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._theme_btn.setFixedHeight(36)
         self._theme_btn.clicked.connect(self.theme_cycled.emit)
@@ -308,11 +309,6 @@ class Sidebar(QWidget):
         self._title.setStyleSheet("color: #FFFFFF; font-size: 16px; font-weight: 700;")
         self._tagline.setStyleSheet("color: #94A3B8; font-size: 11px;")
         self._divider.setStyleSheet("background-color: rgba(255, 255, 255, 18);")
-        self._theme_btn.setStyleSheet(
-            "QPushButton { background-color: rgba(255, 255, 255, 15); color: #E2E8F0; "
-            "border: none; border-radius: 9px; font-size: 12px; font-weight: 500; padding: 0 12px; }"
-            "QPushButton:hover { background-color: rgba(255, 255, 255, 28); }"
-        )
         self._update_btn.setStyleSheet(
             "QPushButton { background-color: rgba(125, 160, 247, 26); color: #C7D9FD; "
             "border: none; border-radius: 8px; font-size: 12px; font-weight: 600; text-align: left; padding-left: 8px; }"
